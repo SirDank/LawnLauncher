@@ -1,2 +1,19 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+* text=auto eol=lf
+
+# Windows scripts and .NET project files
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.csproj text eol=crlf
+*.sln text eol=crlf
+
+# Binary assets
+*.fbmod binary
+*.dll binary
+*.exe binary
+*.zip binary
+*.rar binary
+*.7z binary
+*.png binary
+*.ico binary
+*.db binary

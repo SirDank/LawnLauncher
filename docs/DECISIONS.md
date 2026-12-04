@@ -4,7 +4,7 @@ Locked-in decisions synthesized from `docs/research/chat-gpt-deep-research-repor
 
 ## 1. Identity, Licensing & Distribution
 - **Project Name**: `LawnLauncher` (keep repo, branding, and binary name `lawnlauncher.exe` / `lawnlauncher`).
-- **Repository License**: `GPL-3.0` (replacing current `MIT` `LICENSE` — aligns cleanly with FrostyToolsuite, GardenGate, and Cypress GPL-3.0 code/sidecars, avoids "combined work" license friction when shipping in one portable ZIP, and satisfies SignPath Foundation OSS signing rules; upstream copyright notices must remain intact).
+- **Repository License**: `GPL-3.0` (root `LICENSE` updated from MIT to GNU GPL v3.0 — aligns cleanly with FrostyToolsuite, GardenGate, and Cypress GPL-3.0 code/sidecars, avoids "combined work" license friction when shipping in one portable ZIP, and satisfies SignPath Foundation OSS signing rules; upstream copyright notices must remain intact).
 - **Mod Packaging & Hosting**: **Zero mod binaries in Git repo** (no Git LFS). Maintain `mods-manifest.json` (metadata, SHA-256 hashes, guardrails, release URLs) pointing to a standing **`mod-assets` GitHub Release** (up to 2 GB/asset). App release ZIP stays tiny (~15–20 MB) and never re-bundles 1.3 GB of mods. *(Bonus: keeps the signed app release free of 3rd-party mod assets for SignPath compatibility).*
 
 ## 2. UI Stack & Portable Windows Experience
@@ -43,8 +43,9 @@ Locked-in decisions synthesized from `docs/research/chat-gpt-deep-research-repor
 - **Mandatory Companion**: Proactive **Microsoft WDSI** developer portal submission on every release + `SHA256SUMS.txt` alongside release assets.
 
 ## 7. Agentic Dev Workflow, CI & Testing
-- **Target AI Tools**: **Google Antigravity** + **Google AI Studio** (drop VS Code Copilot-only `.github/copilot-instructions.md` and `.vscode/mcp.json` assumptions). Use Antigravity-native workspace discovery: `AGENTS.md` / `GEMINI.md`, `.agents/rules/*.md`, `.agents/skills/*/SKILL.md`, and `.agents/mcp_config.json`.
-- **MCP Stack**: `rust-analyzer-mcp`, `@hypothesi/tauri-mcp-server` (strictly `#[cfg(debug_assertions)]` dev-only), `context7`, and `microsoftLearn` (drop `nexus-mods-mcp` and `GhidraMCP`).
+- **Target AI Tools**: **Google Antigravity** + **Google AI Studio** (drop VS Code Copilot-only `.github/copilot-instructions.md` and `.vscode/mcp.json` assumptions). Use root `AGENTS.md` + an Antigravity Workspace Plugin at `.agents/plugins/lawnlauncher/` (`plugin.json`, `assets/logo.svg`, `mcp_config.json`, `rules/AGENTS.md`, `skills/*/SKILL.md`).
+- **MCP Stack**: Defined in `.agents/plugins/lawnlauncher/mcp_config.json` (`rust-analyzer`, `tauri` behind `#[cfg(debug_assertions)]` dev-only bridge, `context7`, and `microsoft-learn`, auto-namespaced as `lawnlauncher_*` by Antigravity; drop `nexus-mods-mcp` and `GhidraMCP`).
+- **Pre-M0 Repo Baseline (Completed)**: Root `README.md`, `LICENSE` (GPL-3.0), `CODE_OF_CONDUCT.md`, `.gitignore`, `.gitattributes`, `rust-toolchain.toml`, `.github/` templates (`CODEOWNERS`, `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`), `AGENTS.md`, and `.agents/plugins/lawnlauncher/` are already committed/scaffolded before Neon starts Milestone 0.
 - **CI, Verification & Tooling**: `windows-latest` runner only (skip Linux `devcontainer.json`), orchestrated by `crates/xtask` (`ci`, `package-portable`, `verify-portable-isolation`), enforcing `rust-toolchain.toml`, `cargo fmt --check`, `cargo clippy -D warnings`, `cargo nextest`, `cargo-deny`, and a **WebdriverIO + `tauri-driver` smoke test** asserting zero `%APPDATA%`/`%LOCALAPPDATA%` writes. Include `.vscode/` debug launch/task configs as optional editor conveniences.
 
 ## 8. Scope Boundaries, Diagnostics & Roadmap
@@ -69,3 +70,4 @@ When starting implementation, treat **`docs/DECISIONS.md` as authoritative** and
 5. `Offline AI` mode includes an in-launcher Map & Mode preset dropdown backed strictly by verified IDs extracted from `natv1337/PvZ-GW-Map-Loader`.
 6. `GardenGate` & `Cypress` launcher cards emit strictly verified upstream config/CLI formats (verify upstream repos before adding config keys).
 7. App self-updater keeps `*.bak` rollback alongside LKG 45s mod-profile rollback.
+8. Antigravity customizations live in root `AGENTS.md` and `.agents/plugins/lawnlauncher/` (do **not** duplicate them into loose `.agents/rules/` or `.agents/mcp_config.json`). Repo baseline files (`README.md`, `LICENSE`, `CODE_OF_CONDUCT.md`, `rust-toolchain.toml`, `.github/`) are already scaffolded — Neon should start Milestone 0 directly on top of them.

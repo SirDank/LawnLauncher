@@ -1,0 +1,11 @@
+name: Feature Request
+description: Propose a GW1 launcher enhancement aligned with docs/DECISIONS.md
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: Describe the requested GW1 functionality and why it fits LawnLauncher's scope.
+    validations:
+      required: true

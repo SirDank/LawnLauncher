@@ -1,0 +1,21 @@
+---
+name: dinput8-proxy-win32
+description: >-
+  Guides the x64 Rust dinput8.dll proxy chain-loader (crates/gw1-dinput8-proxy), launch_manifest.json SHA-256 verification, GardenGate/Cypress mutual exclusion, and Official EA RAII GAME_DATA_DIR session guards (crates/gw1-launcher). Use when modifying DLL hooking, launch arguments, Offline AI map presets, or EA App environment guards. Don't use for .fbmod parsing or Svelte CSS styling.
+---
+
+# Win32 `dinput8.dll` Proxy & Launch Orchestration
+
+## Execution Rules
+1. **Official EA Safety**:
+   - In `Official EA` mode, remove `dinput8.dll` and `launch_manifest.json` from `<GameDir>` completely before launch.
+   - Vanilla Official EA stays **0-UAC** with no `GAME_DATA_DIR`.
+   - Modded Official EA attempts unprivileged `HKCU\Environment\GAME_DATA_DIR` + `EADesktop.exe` restart first; request UAC **on-demand only** if `EABackgroundService` restart is needed. Always wrap with `data/session_guard.json` so crashes clean up on exit or next boot.
+2. **Private & Offline Direct Spawn (0-UAC)**:
+   - Spawn `PVZ.Main_Win64_Retail.exe` directly with `-dataPath` and process-local `GAME_DATA_DIR`.
+   - For `Offline AI`, default to `-level Levels/Level_FE_Hub/Level_FE_Hub -Game.DefaultLayerInclusion GameMode` plus verified presets extracted from `natv1337/PvZ-GW-Map-Loader`, and show the `INSERT` / Garden Ops lobby tip.
+3. **Proxy Chain-Loader (`crates/gw1-dinput8-proxy`)**:
+   - Forward `DirectInput8Create` cleanly to `%SystemRoot%\System32\dinput8.dll`.
+   - Read `<GameDir>\launch_manifest.json`, verify per-DLL SHA-256 digests before `LoadLibraryW`, enforce `GardenGate` XOR `Cypress` mutual exclusion, load companions (`PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`) with configured timing, and write diagnostics to `<AppRoot>\data\logs\dinput8-proxy.log`.
+4. **Verify**:
+   - Run unit/integration tests validating mutual-exclusion rejection, SHA-256 mismatch rejection, and `session_guard.json` crash recovery.

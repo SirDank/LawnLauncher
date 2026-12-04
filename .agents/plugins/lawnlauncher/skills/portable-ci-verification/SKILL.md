@@ -1,0 +1,22 @@
+---
+name: portable-ci-verification
+description: >-
+  Guides running and maintaining cargo xtask ci, Windows CI workflows, WebdriverIO + tauri-driver portable-isolation smoke tests, and atomic portable release packaging. Use when editing crates/xtask, .github/workflows/*, WebdriverIO E2E tests, or debugging CI failures. Don't use for GW1 mod format parsing or gameplay guardrails.
+---
+
+# Portable CI & Isolation Verification
+
+## Verification Gates
+1. **Single-Command Local Gate**: Run `cargo xtask ci` (or individual gates when iterating):
+   - `cargo fmt --all --check`
+   - `cargo clippy --workspace --all-targets --locked -- -D warnings`
+   - `cargo deny check`
+   - `npm run check` (inside `apps/desktop`)
+   - `cargo nextest run --workspace --profile ci`
+2. **Portable Packaging (`cargo xtask package-portable`)**:
+   - Build Tauri strictly with `--no-bundle` (`bundle.active = false`).
+   - Fail immediately if any `*.msi` or `*-setup.exe` appears in `dist/`.
+   - Generate `dist/SHA256SUMS.txt` alongside `lawnlauncher-<tag>-win64-portable.zip`.
+3. **Isolation Smoke Test (`cargo xtask verify-portable-isolation`)**:
+   - Launch the built portable `lawnlauncher.exe` from a clean temp folder via `tauri-driver` + WebdriverIO.
+   - Assert zero files or folders are created under `%APPDATA%` or `%LOCALAPPDATA%` for LawnLauncher, and confirm `data\webview\` initializes beside the executable.
