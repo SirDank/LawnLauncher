@@ -1,0 +1,979 @@
+﻿LawnLauncher: Implementation-Ready Engineering Blueprint
+LawnLauncher (lawnlauncher.exe) is a Windows-only, strictly portable, GPL-3.0 all-in-one mod manager, offline AI bot launcher, and private-server launch hub built exclusively for Plants vs. Zombies: Garden Warfare 1 (2014, PVZ.Main_Win64_Retail.exe)1. Built on a modular Rust Cargo workspace wrapped in a Tauri v2 (>= 2.13) + Svelte 5 + TypeScript Windows 11 Fluent presentation shell3, LawnLauncher eliminates the four deepest pain points in the GW1 modding ecosystem:
+1. Zero dinput8.dll Collisions or External Injectors: A custom Rust dinput8.dll proxy chain-loader cleanly mediates mutual exclusion between GardenGate and Cypress private-server DLLs while automatically chain-loading PvZ-GW-Map-Loader and GW1 Cinematic Tools with SHA-256 verification5.
+2. Zero-Install Hybrid Frosty Pipeline: A native Rust .fbmod header and conflict inspector pairs with a stripped, headless .NET Framework 4.8 gw1-frosty-worker.exe sidecar (embedding the writable GW1 profile) and unprivileged NTFS Directory Junctions, requiring zero runtime downloads on stock Windows 10/11 and zero UAC elevation10.
+3. Zero Global Environment Pollution or FrostyFix: Private-server and Offline AI launches pass process-scoped -dataPath and GAME_DATA_DIR directly; Official EA modded launches use a crash-recoverable RAII GAME_DATA_DIR + EABackgroundService session guard so other Frostbite titles never break15.
+4. Lightweight Portable Distribution & < 10 MB In-Game Footprint: Building with tauri build --no-bundle keeps the entire application folder-portable (data/webview/ isolated beside lawnlauncher.exe)19. Upon launching GW1, the WebView2 window is destroyed while the headless Rust core and tray stay resident (< 10 MB RAM)21, and mod binaries live on a standing mod-assets GitHub Release driven by mods-manifest.json so app updates remain tiny and atomic23.
+1. Locked Architectural Decisions & Scope Boundaries
+
+
+Axis
+	Locked Specification
+	Rationale & Hard Boundaries
+	Product Identity
+	LawnLauncher (lawnlauncher.exe)
+	Single cohesive Windows utility; strictly GW1-only (PVZ.Main_Win64_Retail.exe)2. GW1 never shipped on Steam25 and lacks kernel EA AntiCheat26; drop all Steam GW1 checks, GW2/BfN plugin hooks, and multi-instance P2P hacks.
+	License
+	GPL-3.0
+	Matches upstream GardenGate, Cypress, and FrostyToolsuite (all GPL-3.0)8. Preserve all upstream GPL copyright notices intact across derived or integrated code.
+	Desktop Shell
+	Tauri v2 (>= 2.13) + Svelte 5 + TypeScript
+	Native Win11 Mica (window-vibrancy)30, Fluent 2 Light/Dark CSS tokens31, Segoe UI Variable31, live OS accent/theme sync33, tray WebView2 memory-drop (< 10 MB) on launch22.
+	Mod Compilation
+	Hybrid Frosty (Rust .fbmod parser + .NET 4.8 gw1-frosty-worker.exe)
+	Official FrostyToolsuite ships GW1 read-only34 and frostbite-formats targets skate. (2025) exclusively36. .NET Framework 4.8 is pre-installed on Windows 10/1111; deploy ModData via unprivileged NTFS junctions14.
+	Injection & Modes
+	Custom Rust dinput8.dll Proxy (launch_manifest.json)
+	Four clean modes: Official EA (unstages proxy), Offline AI (PrivatePlay), GardenGate (Local/Host/Direct-IP), and Cypress (Local/Host/Direct-IP) (mutually exclusive). No server browser, master-server polling, NAT relay, or Cypress SideChannel TCP console.
+	Guardrails
+	Warn-Only with "Launch anyway" override
+	Never hard-block launches. Surface specific conflict/MP-Lock/crash warnings with a one-click fix action alongside "Launch anyway". Cheat/save-mutators (Debug Menu, Unlock All Achievements) remain Default OFF.
+	Mod & App Delivery
+	mods-manifest.json + standing mod-assets GitHub Release + local import
+	Zero Nexus API, zero GameBanana API, zero nxm:// Registry handler, zero Git LFS. Auto-download Core Pack & 3rd-party DLL tools once if missing; download Tier 2 heavy mods once on enable. Atomic app-only ZIP self-updater.
+	Portability
+	Portable-Only ZIP (bundle.active = false)
+	Zero .msi / -setup.exe installers20. Pin WebView2 data to data/webview/19, support optional sibling runtime/webview2/19, prompt via Win32 winget if Evergreen WebView2 is absent39.
+	Code Signing
+	SignPath Foundation + Microsoft WDSI + SHA256SUMS.txt
+	Free HSM-backed OV signing for GPL-3.0 repos via GitHub Actions40, paired with WDSI developer false-positive submissions42.
+	AI Coding Stack
+	Google Antigravity + Google AI Studio
+	Root AGENTS.md, .agents/rules/*.md, .agents/skills/*/SKILL.md, .agents/mcp_config.json (rust-analyzer-mcp, tauri-mcp-server, context7, microsoftLearn)44.
+	CI / Testing
+	GitHub Actions windows-latest + cargo xtask ci
+	fmt, clippy, nextest, cargo-deny, synthetic Frostbite fixtures, and WebdriverIO portable-isolation smoke test asserting zero %APPDATA% writes and zero installers46.
+	2. System Architecture & Cargo Workspace Design
+LawnLauncher enforces strict separation between UI rendering (apps/desktop), domain orchestration (crates/*), OS-level DLL proxying (crates/gw1-dinput8-proxy), and Frostbite archive compilation (sidecars/gw1-frosty-worker). Every core Rust crate compiles and tests headlessly on windows-latest against synthetic fixtures without launching WebView2 or requiring copyrighted GW1 files.
+End-to-End Architecture Diagram
+
+
+
+
+
+
+Code snippet
+flowchart TB
+   subgraph UI["Presentation Layer — apps/desktop (Tauri v2 >= 2.13 + Svelte 5 + TS)"]
+       SV["Svelte 5 Runes UI<br/>Fluent 2 Light/Dark · Segoe UI Variable<br/>Local Mod List · Launch Modes · Diagnostics"]
+       SHELL["Tauri v2 Shell & Tray Controller<br/>window-vibrancy Mica · Win32 Theme/Accent Sync<br/>WebView2 Destroy on Launch (<10 MB RAM)<br/>data/webview/ Isolation · winget Preflight"]
+       SV <-->|"Tauri IPC Commands & Events"| SHELL
+   end
+
+   subgraph CORE["Rust Workspace Core — crates/*"]
+       GC["gw1-core<br/>SQLite State · Portable Paths<br/>Profiles · Warn-Only Guardrails<br/>LKG Crash Snapshots"]
+       FB["gw1-fbmod<br/>Native Rust .fbmod Header,<br/>Metadata, Icon & Asset<br/>Conflict Inspector"]
+       FBR["gw1-frosty-bridge<br/>NDJSON Worker Runner<br/>SHA-256 ModData Cache<br/>Unprivileged NTFS Junctions"]
+       GL["gw1-launcher<br/>EA/Origin Discovery · VC++ Check<br/>GardenGate/Cypress Configs<br/>Offline -level Args · RAII Guard<br/>Job Object Watcher · Rollback"]
+       GA["gw1-assets<br/>mods-manifest.json Loader<br/>mod-assets Fetcher (Resume+SHA256)<br/>Local .fbmod/.zip Importer<br/>Atomic App-Only Self-Updater"]
+   end
+
+   SHELL --> GC
+   SHELL --> FB
+   SHELL --> FBR
+   SHELL --> GL
+   SHELL --> GA
+
+   subgraph SIDECARS["Execution & Runtime Targets"]
+       FW["sidecars/gw1-frosty-worker<br/>.NET Framework 4.8 CLI<br/>Writable GW1 Profile"]
+       PROXY["crates/gw1-dinput8-proxy<br/>Rust x64 dinput8.dll Chain-Loader<br/>Reads launch_manifest.json + SHA-256"]
+       GAME["PVZ.Main_Win64_Retail.exe<br/>Direct -dataPath OR<br/>RAII GAME_DATA_DIR Session"]
+       EABG["EABackgroundService<br/>Official EA Mode Only"]
+   end
+
+   subgraph PLUGINS["3rd-Party DLLs (Fetched Once from mod-assets)"]
+       GG["GardenGate_GW1.dll<br/>(Exclusive)"]
+       CY["Cypress_GW1.dll<br/>(Exclusive)"]
+       ML["PvZ-GW-Map-Loader.dll<br/>(Companion)"]
+       CT["GW1-CameraTools.dll<br/>(Companion)"]
+   end
+
+   subgraph STORAGE["Portable Root (<AppRoot>\) & GitHub Releases"]
+       PORT["data/ (app.db, webview/, logs/, session_guard.json)<br/>mods/ (core/, heavy/, local/) · tools/ · profiles/"]
+       GH_APP["GitHub Releases: v*.*.*<br/>Signed App-Only Portable ZIP + SHA256SUMS.txt"]
+       GH_MOD["Standing GitHub Release: mod-assets<br/>Core Pack · Tier 2 Heavy Packs · 3rd-Party DLLs"]
+   end
+
+   FBR -->|"stdin/stdout NDJSON"| FW
+   FW -->|"ModData/<Profile>/Update/Patch/Data"| GAME
+   GL -->|"Writes launch_manifest.json<br/>Stages/Unstages dinput8.dll"| PROXY
+   GL -->|"RAII Cycle & Cleanup"| EABG
+   GL -->|"Spawns & Monitors via Job Object"| GAME
+   PROXY -->|"Mutually Exclusive"| GG
+   PROXY -->|"Mutually Exclusive"| CY
+   PROXY -->|"Chain-Loads"| ML
+   PROXY -->|"Chain-Loads"| CT
+   PROXY -.->|"Loaded by OS Loader"| GAME
+
+   GC <--> PORT
+   GA <--> PORT
+   GA <-->|"App Update Check"| GH_APP
+   GA <-->|"Auto Core / On-Enable Heavy"| GH_MOD
+
+Pruned Cargo Workspace Crate Map
+Every workspace member has a single, bounded mandate with zero dead networking, store-API, or multi-game modules:
+
+
+Workspace Path
+	Language / Target
+	Responsibility & Key Crates
+	crates/gw1-core
+	Rust (lib)
+	Shared domain types, SQLite persistence (rusqlite), executable-relative portable path resolver, profile & load-order management, warn-only guardrail & conflict rules engine, SHA-256 hashing (sha2), and Last-Known-Good (LKG) profile snapshots.
+	crates/gw1-fbmod
+	Rust (lib)
+	Native binary .fbmod parser reading the FROSTY header, format version, metadata (title, author, version, category, description, gameProfile), embedded icon bytes, and modified EBX/Res/Chunk asset manifests for instant UI display and static asset-overlap conflict detection10.
+	crates/gw1-frosty-bridge
+	Rust (lib)
+	Spawns tools/gw1-frosty-worker.exe, streams structured NDJSON progress events, creates unprivileged NTFS Directory Junctions (junction crate)14, and enforces SHA-256 ModData build caching to skip redundant recompilations.
+	crates/gw1-launcher
+	Rust (lib)
+	Auto-detects PVZ.Main_Win64_Retail.exe (EA App / legacy Origin Registry + drive scan; no Steam)2, verifies x64 VC++ Redistributables51, generates local/host/direct-IP configs for GardenGate and Cypress, writes launch_manifest.json, passes -dataPath and Offline AI -level / -Game.DefaultLayerInclusion arguments52, manages the RAII GAME_DATA_DIR + EABackgroundService session guard for Official EA15, monitors game exit via Win32 Job Objects, and implements Diagnostics + Crash Rollback.
+	crates/gw1-assets
+	Rust (lib)
+	Loads mods-manifest.json, performs resumable HTTPS downloads (reqwest + tokio) with SHA-256 verification from the standing mod-assets GitHub Release (Core Pack & 3rd-party DLL tools auto-fetched once if missing; Tier 2 heavy mods fetched once on enable), imports local .fbmod/.zip files, and executes atomic app-only portable ZIP self-updates from v*.*.* GitHub Releases.
+	crates/gw1-dinput8-proxy
+	Rust (cdylib, x64 DLL)
+	Compiles to dinput8.dll; forwards DirectInput8Create to %SystemRoot%\System32\dinput8.dll (rustdllproxy pattern)9; reads <GameDir>\launch_manifest.json, verifies per-DLL SHA-256 digests, enforces GardenGate/Cypress mutual exclusion, and chain-loads companion plugins (PvZ-GW-Map-Loader.dll, GW1-CameraTools.dll).
+	crates/xtask
+	Rust (bin)
+	Single-command local and CI task runner (cargo xtask ci, build-sidecars, package-portable, verify-portable-isolation, gen-manifest)48.
+	sidecars/gw1-frosty-worker
+	C# (.NET Framework 4.8)
+	Stripped headless CLI wrapping FrostyToolsuite (FrostyModSupport + writable GW1 profile from Twig6943/FrostyToolsuiteGW1Linux / crzyecks lineage)12. Targets stock Windows .NET Framework 4.8 with zero runtime installer11.
+	apps/desktop
+	Tauri v2 (>= 2.13) + Svelte 5 + TS
+	Thin presentation shell (bundle.active = false), Win11 Mica (window-vibrancy)30, Fluent 2 Light/Dark CSS tokens31, live Windows theme/accent watcher33, tray WebView2 memory-drop controller22, data/webview/ isolation19, Win32 winget missing-WebView2 dialog39, dev-only tauri-plugin-mcp-bridge56, and WebdriverIO E2E tests47.
+	3. Native Windows 11 Shell, Svelte 5 UI & Strict Portability
+Tauri v2 (>= 2.13) + Svelte 5 + TypeScript Architecture
+Targeting Tauri v2 (>= 2.13.0) (tauri 2.13.0, tauri-runtime-wry 2.13.0, @tauri-apps/api 2.13.0) paired with Svelte 5 and strict TypeScript yields minimal bundle overhead and deterministic reactive state3.
+* Explicit Runes Reactivity: UI state lives in typed Svelte 5 rune modules (*.svelte.ts) using $state, $derived, and $props—eliminating legacy Svelte 4 implicit reactivity and requiring no TypeScript preprocessor58.
+* Automatic Event Unsubscription: Register Tauri backend listeners (listen<BuildProgress>("frosty://progress", ...), listen<ThemePayload>("theme://changed", ...)) inside Svelte 5 $effect blocks that return the unlisten cleanup callback, preventing leaked listeners across view switches62.
+* Native Shell Ergonomics: Suppress web-browser behaviors (Ctrl+R, Ctrl+P, default context menu, drag-drop navigation, non-input text selection), invoke native Win32 file/folder pickers via tauri-plugin-dialog, and embed primary navigation inside a Windows 11-style Fluent sidebar + top command bar rather than a legacy Win32 menu bar31.
+Authentic Windows 11 Fluent 2 Styling & Live OS Sync
+To look indistinguishable from a first-party Windows 11 utility without using WinUI 3:
+1. Mica Titlebar & Backdrop: Use a standard OS-decorated Tauri window so Windows 11 automatically draws native Mica titlebar chrome and caption buttons31, and apply window_vibrancy::apply_mica(&window, None) (window-vibrancy 0.8.1) on Windows 11 for translucent sidebar chrome30. Inside dense data tables and mod lists where translucent Mica harms legibility, render solid WinUI 3 fallback surfaces (SolidBackgroundFillColorBase)31.
+2. Native Variable Typography: Load zero external webfonts on Windows; lock the root font stack to Windows 11's native variable system font31:
+CSS
+:root {
+ font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+
+3. WinUI 3 / Fluent 2 Light & Dark CSS Tokens: Map Tailwind CSS v4 custom properties directly to Microsoft's verbatim Common_themeresources_any.xaml color tokens so both themes match Windows 11 Settings natively31:
+CSS
+:root[data-theme="light"] {
+ --radius-control: 4px;
+ --radius-overlay: 8px;
+ --bg-base: #f3f3f3;                   /* SolidBackgroundFillColorBase */
+ --bg-panel: #f9f9f9;                  /* SolidBackgroundFillColorTertiary */
+ --bg-card: #b3ffffff;                 /* CardBackgroundFillColorDefault */
+ --bg-control: #ffffff;
+ --fg-primary: rgb(0 0 0 / 89.41%);    /* TextFillColorPrimary */
+ --fg-secondary: rgb(0 0 0 / 61.96%);  /* TextFillColorSecondary */
+ --border-control: rgb(0 0 0 / 5.88%); /* ControlStrokeColorDefault */
+ --hover-subtle: rgb(0 0 0 / 3.53%);   /* SubtleFillColorSecondary */
+ --status-critical: #c42b1c;           /* SystemFillColorCritical */
+ --accent: var(--os-accent, #0078d4);
+}
+
+:root[data-theme="dark"] {
+ --radius-control: 4px;
+ --radius-overlay: 8px;
+ --bg-base: #202020;                   /* SolidBackgroundFillColorBase (Dark) */
+ --bg-panel: #282828;
+ --bg-card: #0dffffff;                 /* CardBackgroundFillColorDefault (Dark) */
+ --bg-control: rgb(255 255 255 / 6%);
+ --fg-primary: #ffffff;
+ --fg-secondary: rgb(255 255 255 / 78.6%);
+ --border-control: rgb(255 255 255 / 7%);
+ --hover-subtle: rgb(255 255 255 / 6%);
+ --status-critical: #ff99a4;           /* SystemFillColorCritical (Dark) */
+ --accent: var(--os-accent-light, #60cdff);
+}
+
+4. Live Windows Theme & Accent Synchronization: On startup and whenever Windows signals WM_SETTINGCHANGE / RegNotifyChangeKeyValue:
+   * Read HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme (1 = Light, 0 = Dark)33.
+   * Read HKCU\Software\Microsoft\Windows\DWM\AccentColor (DWORD stored in ABGR byte order 0xAABBGGRR), unpack to RGB #RRGGBB (falling back to #0078D4), compute accessible dark/light hover variants in Rust, and emit theme://changed to Svelte 531.
+Tray & WebView2 Memory-Drop on Game Launch (< 10 MB)
+Keeping a hidden Chromium/WebView2 process tree alive while running GW1 wastes 150–300 MB of RAM and GPU compositor resources. LawnLauncher eliminates that overhead completely by destroying the WebviewWindow as soon as PVZ.Main_Win64_Retail.exe spawns, leaving only the lightweight Rust core + system tray icon resident (< 10 MB working set)21:
+
+
+
+
+
+
+Rust
+// apps/desktop/src-tauri/src/main.rs (conceptual lifecycle sketch)
+app.build(tauri::generate_context!())?
+   .run(|app_handle, event| {
+       if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+           // Keep headless Rust core + tray alive when window is destroyed for gameplay;
+           // allow explicit exit when code.is_some() (tray "Quit" or normal shutdown).
+           if code.is_none() && app_handle.state::<AppLifecycle>().should_stay_resident() {
+               api.prevent_exit();
+           }
+       }
+   });
+
+   1. Before Spawn: Save active view state in gw1-core memory, show a system tray tooltip ("LawnLauncher — Playing GW1 (Offline AI)"), and call main_window.destroy(). WebView2 child processes terminate immediately22.
+   2. During Gameplay: Only the Rust process monitors the GW1 Win32 Job Object and holds the RAII GAME_DATA_DIR guard (if in Official EA mode).
+   3. On Game Exit or Tray Click: Run post-exit cleanup (clear GAME_DATA_DIR, record LKG snapshot if the session ran cleanly past the crash threshold), recreate the WebviewWindow pinned to <AppRoot>\data\webview\ via WebviewWindowBuilder::data_directory(...), reapply Mica, and restore UI state19.
+Strict Zero-Installer Portability & WebView2 Runtime Bootstrapping
+Default Tauri builds produce WiX .msi / NSIS -setup.exe installers and write WebView2 profiles to %LOCALAPPDATA%38. LawnLauncher enforces strict folder-portability through four startup contracts:
+   1. Disable All Bundlers: Lock "bundle": { "active": false } in tauri.conf.json and build exclusively via tauri build --no-bundle20.
+   2. Executable-Relative Data Directory: Resolve portable_root = std::env::current_exe()?.parent() at boot and pass portable_root.join("data").join("webview") into WebviewWindowBuilder::data_directory(...)19. Zero application state touches %APPDATA%, %LOCALAPPDATA%, or HKLM/HKCU (except the temporary, RAII-cleaned GAME_DATA_DIR strictly during Official EA modded launches).
+   3. Optional Sibling Fixed WebView2: Before creating the WebView, inspect <AppRoot>\runtime\webview2\. If present, set process-local WEBVIEW2_BROWSER_EXECUTABLE_FOLDER so air-gapped or locked-down PCs can drop in a Fixed Version runtime without bloating the default portable ZIP by >500 MB19.
+   4. Missing-Runtime Win32 winget Prompt: Windows 11 and updated Windows 10 pre-install Evergreen WebView2 (v158.0 as of November 2026, updated on a 2-week Edge cadence; minimum supported runtime 86.0.616.0)69. If neither Evergreen WebView2 nor runtime/webview2/ is found at startup, invoke a pure Win32 MessageBoxW before Tauri WebView initialization offering one-click installation via winget install -e --id Microsoft.EdgeWebView2Runtime39.
+Portable Folder Layout
+App updates strictly replace App-Owned paths while leaving User-Preserved directories untouched:
+LawnLauncher/
+├── lawnlauncher.exe # [App-Owned] Main Tauri v2 + Rust binary (SignPath signed)
+├── mods-manifest.json # [App-Owned] Curated catalog, hashes, guardrails, release URLs
+├── LICENSE # [App-Owned] GPL-3.0 full license text & upstream notices
+├── tools/
+│ ├── dinput8.dll # [App-Owned] Custom Rust x64 proxy chain-loader (SignPath signed)
+│ ├── gw1-frosty-worker.exe # [App-Owned] Stripped .NET 4.8 Frosty CLI + writable GW1 profile
+│ ├── FrostyCore.dll # [App-Owned] Minimal Frosty support assemblies
+│ ├── GardenGate_GW1.dll # [Auto-Fetched from mod-assets] GardenGate private server DLL
+│ ├── Cypress_GW1.dll # [Auto-Fetched from mod-assets] Cypress GW1 server DLL
+│ ├── PvZ-GW-Map-Loader.dll # [Auto-Fetched from mod-assets] Map Loader v1.1.0 (293 KB)
+│ └── GW1-CameraTools.dll # [Auto-Fetched from mod-assets] GW1 Cinematic Tools v1.3 (8.1 MB)
+├── mods/
+│ ├── core/ # [Auto-Fetched from mod-assets] Tier 1 Core Pack (.fbmod files)
+│ ├── heavy/ # [Fetched Once on Enable] Tier 2 Heavy Overhauls (up to 1.27 GB)
+│ └── local/ # [User-Preserved] User-imported .fbmod / .zip files
+├── profiles/ # [User-Preserved] Profile JSONs, GardenGate/Cypress host configs
+├── data/ # [User-Preserved] All mutable runtime state (zero %APPDATA% use)
+│ ├── app.db # SQLite database (mod index, profiles, LKG snapshots)
+│ ├── config.toml # GW1 install path, launch preferences, theme override
+│ ├── session_guard.json # Crash-recovery journal for Official EA GAME_DATA_DIR & proxy
+│ ├── webview/ # Isolated WebView2 user data directory
+│ ├── update-staging/ # Temporary staging folder for atomic app-only self-updates
+│ └── logs/ # lawnlauncher.log, frosty-worker.log, dinput8-proxy.log
+└── runtime/ # [Optional, User-Supplied]
+└── webview2/ # Optional Fixed Version WebView2 runtime (auto-detected)
+4. Hybrid Frosty Pipeline, Rust dinput8.dll Proxy & Launch Orchestration
+Hybrid Frosty Engine (.NET Framework 4.8 Worker + Rust .fbmod Inspector)
+Official upstream FrostyToolsuite (CadeEvs/FrostyToolsuite, GPL-3.0, .NET Framework 4.8) treats GW1 strictly as a read-only profile, blocking mod application29. Meanwhile, the only public Rust Frostbite crate—frostbite-formats (Kalmarv/frostbite-formats)—was built specifically against EA's skate. (2025) and ReSkate Studio (20261012), explicitly does not support other Frostbite games, cannot write base Huffman-coded TOCs, requires an external Oodle library, and reads only ReSkate's .fbmod v6 legacy layout36.
+LawnLauncher solves this cleanly with a two-part hybrid design:
+   1. Native Rust .fbmod Inspector (crates/gw1-fbmod): Parses .fbmod binary files directly in milliseconds without spawning .NET. Reads the FROSTY 8-byte header signature and format version, extracts mod metadata (title, author, version, category, description, gameProfile) and embedded icons, and enumerates modified EBX, Res, and Chunk asset paths10. Comparing asset sets across active mods powers instant, deterministic load-order conflict indicators in the Svelte 5 UI before a single Frosty build begins.
+   2. Stripped Headless Worker (sidecars/gw1-frosty-worker): Following the FrostyCli74 and Axon (B6sse/modManager)12 pattern, strips the WPF UI out of FrostyToolsuite and compiles a minimal console executable embedding the community writable GW1 profile (Twig6943/FrostyToolsuiteGW1Linux / crzyecks lineage)13. Targeting .NET Framework 4.8 guarantees zero runtime installation prompts on Windows 10 and Windows 11 (which ship .NET Framework 4.8 / 4.8.1 built in)11.
+   3. Unprivileged NTFS Directory Junctions & Build Caching: When compiling ModData\<Profile>\, Frosty emits patched Update\Patch\Data\ artifacts (layout.toc, CAS/CAT catalogs bearing the NyanNyanNyanNyan signature, initfs_Win32) while mirroring untouched Data\ folders2. Rather than Win32 CreateSymbolicLink—which fails without UAC elevation unless SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE and Windows Developer Mode are enabled76—gw1-frosty-bridge creates NTFS Directory Junctions, operating completely unprivileged14. Each compiled profile stores a SHA-256 build fingerprint of (ordered_mod_hashes, gw1_patch_fingerprint, worker_version); matching fingerprints skip recompilation for near-instant launches.
+Custom Rust dinput8.dll Proxy Chain-Loader
+Three core GW1 tools—GardenGate6, Cypress8, and GW1 Cinematic Tools7—all hook the game by claiming the exact filename dinput8.dll next to PVZ.Main_Win64_Retail.exe, while PvZ-GW-Map-Loader historically forced players to hunt for untrusted external DLL injectors5.
+crates/gw1-dinput8-proxy (an x64 Rust cdylib modeled on rustdllproxy and minimal DirectInput8 chain-loader patterns9) resolves every collision:
+   * Exports DirectInput8Create forwarded cleanly to %SystemRoot%\System32\dinput8.dll.
+   * Reads <GameDir>\launch_manifest.json written atomically by gw1-launcher immediately prior to process launch.
+   * Verifies the SHA-256 digest of every target DLL path listed in the manifest before calling LoadLibraryW, blocking accidental or malicious DLL hijacking.
+   * Enforces strict mutual exclusion: at most one server_backend (gardengate OR cypress) may be loaded per session.
+   * Chain-loads companion DLLs (PvZ-GW-Map-Loader.dll, GW1-CameraTools.dll) either synchronously at DLL_PROCESS_ATTACH / DirectInput8Create or on a delayed worker thread (delay_ms) so Direct3D 11 / ImGui hooks initialize cleanly after the game window exists.
+   * Logs every load step and Win32 error code to <AppRoot>\data\logs\dinput8-proxy.log for zero-guesswork diagnostics.
+launch_manifest.json Schema
+Written atomically to <GameDir>\launch_manifest.json before Private/Offline launches, and deleted cleanly on exit (and never present during Official EA launches):
+
+
+
+
+
+
+JSON
+{
+ "$schema": "https://lawnlauncher.invalid/schemas/launch-manifest-v1.json",
+ "schema_version": 1,
+ "session_id": "20261204T213000Z-a1b2c3d4",
+ "mode": "offline_ai",
+ "log_path": "C:\\Games\\LawnLauncher\\data\\logs\\dinput8-proxy.log",
+ "server_backend": null,
+ "companions": [
+   {
+     "id": "pvz-gw-map-loader",
+     "dll_path": "C:\\Games\\LawnLauncher\\tools\\PvZ-GW-Map-Loader.dll",
+     "expected_sha256": "<64-hex-sha256>",
+     "load_timing": "delayed_ms",
+     "delay_ms": 2500,
+     "required": true
+   },
+   {
+     "id": "gw1-cinematic-tools",
+     "dll_path": "C:\\Games\\LawnLauncher\\tools\\GW1-CameraTools.dll",
+     "expected_sha256": "<64-hex-sha256>",
+     "load_timing": "immediate",
+     "delay_ms": 0,
+     "required": false
+   }
+ ]
+}
+
+When launching a private server mode (gardengate or cypress), server_backend populates exclusively with one target:
+
+
+
+
+
+
+JSON
+"server_backend": {
+ "kind": "gardengate",
+ "dll_path": "C:\\Games\\LawnLauncher\\tools\\GardenGate_GW1.dll",
+ "expected_sha256": "<64-hex-sha256>",
+ "role": "host",
+ "target_ip": "127.0.0.1",
+ "port": 25200,
+ "config_path": "C:\\Games\\LawnLauncher\\profiles\\gardengate-host.json"
+}
+
+Four Launch Modes & Environment Isolation
+Before any launch, gw1-launcher runs a fast preflight: validates PVZ.Main_Win64_Retail.exe (discovered via HKLM\SOFTWARE\WOW6432Node\...\Uninstall\{A5AC7D7B-C1D5-4AF9-8829-993DA335BE1B}, EA App install metadata, or manual picker—never Steam)2, checks for x64 Visual C++ Redistributable DLLs (vcruntime140.dll, msvcp140.dll) to prevent silent server-DLL crashes (Cypress Issue #20)51, and evaluates warn-only guardrails.
+
+
+Launch Mode
+	dinput8.dll Proxy State
+	ModData Injection Mechanism
+	Key Technical Behaviors
+	1. Official EA
+	Unstaged / Removed from <GameDir>
+	RAII GAME_DATA_DIR + EABackgroundService Guard
+	Zero hook DLLs enter public EA lobbies. Writes session_guard.json, sets session-only GAME_DATA_DIR, cycles EABackgroundService cleanly15, launches via EA App, and guarantees GAME_DATA_DIR deletion on game exit or crash recovery so other Frostbite games never break17.
+	2. Offline AI (PrivatePlay)
+	Staged with PvZ-GW-Map-Loader.dll (+ optional Cinematic Tools)
+	Direct -dataPath ModData/<Profile> + process-local GAME_DATA_DIR
+	Automatically passes offline Frostbite launch flags (-level Levels/Level_FE_Hub/Level_FE_Hub -Game.DefaultLayerInclusion GameMode)52. Surfaces clear in-launcher tip: press INSERT to toggle Map Loader and load a Garden Ops lobby first before switching to Team Vanquish, Suburbination, or Gardens & Graveyards2.
+	3. GardenGate (Local / Host / Direct-IP)
+	Staged with GardenGate_GW1.dll (+ optional companions)
+	Direct -dataPath ModData/<Profile> + process-local GAME_DATA_DIR
+	Wraps nocss42/GardenGate (v1.2.3, Nov 2026, C++, GPL-3.0)1 for local, client-hosted, dedicated, or direct-IP/VLAN play (port-forwarded or Radmin/Hamachi) with playlist configs and built-in unlockers28.
+	4. Cypress (Local / Host / Direct-IP)
+	Staged with Cypress_GW1.dll (+ optional companions)
+	Direct -dataPath ModData/<Profile> + process-local GAME_DATA_DIR
+	Wraps PvZ-Cypress/Cypress (v2.0.0, C++ GW1Module.cpp, GPL-3.0)8 for up to 48+ player local/host/direct-IP GW1 sessions with GW1 persistence8. Notes upstream caveat: Cypress targets owned EA accounts and currently expects EA App presence (Issues #65, #72)84.
+	(Excluded by locked scope: no server browser UI, no master-server polling, no NAT-bypass relay clients, and no Cypress SideChannel TCP console.)
+5. Local Mod Catalog, mod-assets Delivery & Warn-Only Guardrails
+Two-Tier Asset Delivery via Standing mod-assets GitHub Release
+Across the 14 curated GW1 mods and DLL utilities with verified sizes, total storage reaches 1,294.2 MB, with 98.3% (1,272.6 MB) concentrated in three heavy overhauls (Graveyard Ops 905.1 MB, UI Remastered 230.8 MB, and Fresh-Bloom 136.7 MB)87.
+Rather than embedding gigabytes in Git LFS (which incurs strict monthly bandwidth caps)23 or integrating external mod-site APIs, LawnLauncher hosts all curated assets under a single standing mod-assets GitHub Release tag. GitHub Releases support up to 1,000 assets per release with unmetered public download bandwidth and a documented 2 GiB per-file ceiling (enforce a practical 2.0 GB / 2,000,000,000-byte per-asset cap to avoid GitHub's known 2 GB vs. 2 GiB upload bug)23. Every GW1 mod—including the 905.1 MB Graveyard Ops package—fits comfortably as a single verified asset.
+   * First-Run / Missing Auto-Fetch (auto_on_setup): Downloads the lightweight Core Pack mods (verified core .fbmod subset totaling 13.23 MB + GW2 Abilities and Scuffed AI once verified) and 3rd-party DLL tools (PvZ-GW-Map-Loader.dll, GW1-CameraTools.dll, GardenGate_GW1.dll, Cypress_GW1.dll) once into mods/core/ and tools/ if absent or hash-mismatched.
+   * On-Enable Heavy Fetch (on_enable): Tier 2 overhauls appear immediately in the local mod list via mods-manifest.json and download once with resumable progress and SHA-256 verification the first time the user toggles them ON.
+   * Local Import: Users can drop or select arbitrary .fbmod or .zip mods into mods/local/ at any time; gw1-fbmod parses metadata and asset overlaps immediately.
+   * Atomic App-Only Self-Updater: Checks v*.*.* GitHub Releases (never mixing with mod-assets), verifies SHA256SUMS.txt, unpacks into data/update-staging/, spawns a detached swapper to replace only App-Owned binaries and mods-manifest.json while preserving data/, profiles/, mods/, and downloaded 3rd-party DLLs, then restarts lawnlauncher.exe.
+Complete Curated GW1 Mod Matrix & Guardrails
+
+
+Mod / Tool (Upstream Ref)
+	Verified Size & Format
+	Delivery Policy
+	Default State
+	Warn-Only Guardrails & Known Technical Caveats
+	GW1 Faster Loading Times (Nexus #1)87
+	39 KB · Frosty mod
+	Core (auto_on_setup)
+	ON
+	Safe in all modes. Author self-reports 2–5x faster loads (no independent benchmark); brief ~1s fast UI animation right after loading is normal.
+	Gw1 PrivatePlay (with AI) (Nexus #19, v1.1)87
+	1.1 MB · .fbmod2
+	Core (auto_on_setup)
+	Preset (Offline AI)
+	Warn in Official EA mode. Requires PvZ-GW-Map-Loader.dll; must load Garden Ops lobby first before TV/Suburbination/G&G2. Conflicts with GW1 Scuffed AI Mod.
+	PvZ-GW-Map-Loader (natv1337, v1.1.0)52
+	293 KB · .dll
+	Tool (auto_on_setup)
+	Auto in Offline AI
+	Chain-loaded via Rust dinput8.dll proxy; INSERT toggles UI52. Never staged in Official EA mode.
+	GW1 Cinematic Tools (Nexus #25, v1.3)7
+	8.1 MB · .dll (GW1-CameraTools.dll)
+	Tool (auto_on_setup)
+	OFF (Toggleable)
+	Free Cam, Visual Environment Editor, Track Player, Level Loader, no-inactivity-kick (F1/F2)7. Warn if enabled outside Offline/Private; chain-loaded via Rust proxy to avoid dinput8.dll clash7.
+	Global Matchmaking (Nexus #37, v1.0)92
+	5 KB · Frosty mod
+	Core (auto_on_setup)
+	Preset (Official EA)
+	Shows GLOBAL-MATCHMAKING-ENABLED on Multiplayer hover; P2P Ops becomes laggy98. Redundant in Offline/Private modes.
+	PVZ GW1 - Night Maps (Nexus #27, v1.0)92
+	7.5 MB (7.6 MB files tab100) · Frosty mod
+	Core (auto_on_setup)
+	OFF
+	Safe in all modes; switches co-op maps to night weather92. Warn on lighting overlap with Fresh-Bloom or Performance Lighting.
+	Gestures Without Restriction (Nexus #7, v1.0)92
+	2.2 MB · Frosty mod
+	Core (auto_on_setup)
+	OFF
+	Safe in all modes; unlocks camera rotation during gestures to match GW2101.
+	OPS_EXPANDED_NEXUS (Nexus #70, Oct 2026)102
+	2.1 MB (11.8 MB archived102) · Frosty mod
+	Core (auto_on_setup)
+	OFF
+	Harder Garden Ops (only host needs it). Warn: crashes if Golden Garden is selected; minor Disco Zombie animation bug; conflicts with Graveyard Ops. (Verify latest file hash before staging.)
+	Performance Lighting (Nexus #20)87
+	88 KB · Verify ext.104
+	Core (auto_on_setup)
+	OFF
+	Author claims ~10 FPS gain by removing non-sun lighting104. Warn on overlap with Fresh-Bloom and Night Maps.
+	Debug Menu (Nexus #51, v1)105
+	52 KB · Frosty mod105
+	Core (auto_on_setup)
+	Default OFF (Opt-In)
+	Cheat/unlocker utility (More→Options / Pause→Options)105. Warn: community reports some functions bugged107; overlaps with GardenGate's unlocker28.
+	Unlock All Achievements (Nexus #2, v1.0)92
+	145 KB · Frosty mod
+	Core (auto_on_setup)
+	Default OFF (Opt-In)
+	Save/achievement mutator; immediately unlocks all achievements87. Always warn before enabling.
+	GW2 Abilities in GW1 (GameBanana #684131, v3.0)109
+	Size unlisted · .zip (gw2-abilities-in-gw1-v3.zip)
+	Core (auto_on_setup)
+	OFF
+	Adds Dark Bean Bomb, Dark Garlic Drone, Heal Beam of Science. Critical Warn in Official EA: enforces an MP-Lock that crashes in public lobbies or other players' Ops; Japanese unsupported109.
+	GW1 Scuffed AI Mod (Nexus #33)110
+	Size unlisted · Frosty mod
+	Core (auto_on_setup)
+	OFF
+	Replaces 4 plants & Foot Soldier with AI; does not work online110. Warn in Official EA; conflicts with PrivatePlay (with AI).
+	UI Remastered (Nexus #46 / GB #657219, v1.0G)87
+	230.8 MB (230.7 MB endorsements tab92) · .fbmod88
+	Heavy (on_enable)
+	OFF
+	Safe in all modes; 1080p+ crisp UI overhaul (excludes packs/stickers/custom thumbnails)113.
+	Fresh-Bloom Remastered (Nexus #13, v1.0.4)89
+	136.7 MB (+44.5 MB opt. char assets115) · Format Unverified89
+	Heavy (on_enable)
+	OFF
+	Visual/lighting overhaul116. Warn on overlap with Performance Lighting and Night Maps. Blocked on pre-implementation archive verification (see below).
+	PVZ GW1 - Graveyard Ops (Nexus #52, v1.1)87
+	905.1 MB · Frosty mod
+	Heavy (on_enable)
+	OFF
+	Recreates GW2 Graveyard Ops in GW187. Warn in Official EA; conflicts with OPS_EXPANDED_NEXUS.
+	Explicit Pre-Implementation Verification Checks
+Before publishing the initial mod-assets release and locking mods-manifest.json, run four concrete binary checks (never guess archive formats or sizes):
+   1. Fresh-Bloom (Nexus #13, v1.0.4, 136.7 MB + 44.5 MB Character Assets): Public listings do not specify whether the main archive is a Frosty .fbmod or a ReShade .ini/shader pack89. Inspect the archive first: if .fbmod, ship as format: "fbmod"; if ReShade, explicitly mark unsupported or add a dedicated shader-staging rule before manifest inclusion.
+   2. Performance Lighting (Nexus #20, 88 KB): Public metadata omits file extension104; verify .fbmod FROSTY header bytes via gw1-fbmod.
+   3. GW2 Abilities in GW1 (v3.0) & GW1 Scuffed AI Mod: Exact byte sizes are omitted on listing pages109; measure exact unpacked .fbmod sizes and SHA-256 checksums during staging.
+   4. OPS_EXPANDED_NEXUS (Nexus #70): Main hub reports 2.1 MB while an archived file page reports 11.8 MB102; verify the current active file version and hash before staging.
+mods-manifest.json Schema
+Shipped alongside lawnlauncher.exe (and updated atomically with app releases):
+
+
+
+
+
+
+JSON
+{
+ "$schema": "https://lawnlauncher.invalid/schemas/mods-manifest-v1.json",
+ "schema_version": 1,
+ "manifest_revision": "2026.12.04.1",
+ "assets_release_base_url": "https://github.com/<owner>/LawnLauncher/releases/download/mod-assets",
+ "tools": [
+   {
+     "id": "gardengate-gw1",
+     "name": "GardenGate GW1 Server DLL",
+     "version": "1.2.3",
+     "license": "GPL-3.0",
+     "asset_filename": "GardenGate_GW1-1.2.3.dll",
+     "install_relpath": "tools/GardenGate_GW1.dll",
+     "size_bytes": 0,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "auto_on_setup",
+     "verification_status": "pending_staging"
+   },
+   {
+     "id": "cypress-gw1",
+     "name": "Cypress GW1 Server DLL",
+     "version": "2.0.0",
+     "license": "GPL-3.0",
+     "asset_filename": "Cypress_GW1-2.0.0.dll",
+     "install_relpath": "tools/Cypress_GW1.dll",
+     "size_bytes": 0,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "auto_on_setup",
+     "verification_status": "pending_staging"
+   },
+   {
+     "id": "pvz-gw-map-loader",
+     "name": "PvZ GW1 Map Loader",
+     "version": "1.1.0",
+     "asset_filename": "PVZGardenWarfareMapLoader.v1.1.0.dll",
+     "install_relpath": "tools/PvZ-GW-Map-Loader.dll",
+     "size_bytes": 300032,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "auto_on_setup",
+     "verification_status": "verified_size"
+   },
+   {
+     "id": "gw1-cinematic-tools",
+     "name": "GW1 Cinematic Tools",
+     "version": "1.3",
+     "asset_filename": "GW1-CameraTools-1.3.dll",
+     "install_relpath": "tools/GW1-CameraTools.dll",
+     "size_bytes": 8493465,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "auto_on_setup",
+     "verification_status": "verified_size"
+   }
+ ],
+ "mods": [
+   {
+     "id": "gw1-faster-loading",
+     "name": "GW1 Faster Loading Times",
+     "version": "1.0",
+     "tier": "core",
+     "format": "fbmod",
+     "asset_filename": "gw1-faster-loading.fbmod",
+     "install_relpath": "mods/core/gw1-faster-loading.fbmod",
+     "size_bytes": 39936,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "auto_on_setup",
+     "default_enabled": true,
+     "category": "qol",
+     "guardrails": {
+       "warn_in_modes": [],
+       "conflicts_with": [],
+       "requires_tools": [],
+       "runtime_notes": [
+         "Brief ~1s sped-up UI animation after loading is expected."
+       ]
+     },
+     "verification_status": "verified_size"
+   },
+   {
+     "id": "gw2-abilities-in-gw1",
+     "name": "GW2 Abilities in GW1",
+     "version": "3.0",
+     "tier": "core",
+     "format": "fbmod",
+     "asset_filename": "gw2-abilities-in-gw1-v3.fbmod",
+     "install_relpath": "mods/core/gw2-abilities-in-gw1-v3.fbmod",
+     "size_bytes": 0,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "auto_on_setup",
+     "default_enabled": false,
+     "category": "gameplay",
+     "guardrails": {
+       "warn_in_modes": ["official_ea"],
+       "warning_message": "Enforces an MP-Lock that crashes in public lobbies or other players' Ops. Japanese language unsupported.",
+       "conflicts_with": [],
+       "requires_tools": []
+     },
+     "verification_status": "size_unlisted_verify_before_staging"
+   },
+   {
+     "id": "pvz-gw1-graveyard-ops",
+     "name": "PVZ GW1 - Graveyard Ops",
+     "version": "1.1",
+     "tier": "heavy",
+     "format": "fbmod",
+     "asset_filename": "pvz-gw1-graveyard-ops-v1.1.fbmod",
+     "install_relpath": "mods/heavy/pvz-gw1-graveyard-ops-v1.1.fbmod",
+     "size_bytes": 949066137,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "on_enable",
+     "default_enabled": false,
+     "category": "gamemode",
+     "guardrails": {
+       "warn_in_modes": ["official_ea"],
+       "warning_message": "Intended for Private/Offline Ops; conflicts with OPS_EXPANDED_NEXUS.",
+       "conflicts_with": ["ops-expanded-nexus"],
+       "requires_tools": []
+     },
+     "verification_status": "verified_size"
+   },
+   {
+     "id": "fresh-bloom",
+     "name": "Fresh-Bloom Remastered",
+     "version": "1.0.4",
+     "tier": "heavy",
+     "format": "unverified",
+     "asset_filename": "fresh-bloom-1.0.4.fbmod",
+     "install_relpath": "mods/heavy/fresh-bloom-1.0.4.fbmod",
+     "size_bytes": 143340339,
+     "sha256": "<64-hex-sha256>",
+     "download_policy": "on_enable",
+     "default_enabled": false,
+     "category": "visuals",
+     "guardrails": {
+       "warn_in_modes": [],
+       "conflicts_with": ["performance-lighting", "pvz-gw1-night-maps"],
+       "requires_tools": []
+     },
+     "verification_status": "blocked_verify_fbmod_vs_reshade"
+   }
+ ]
+}
+
+Warn-Only Guardrails, Diagnostics & Crash Rollback
+   * Warn-Only Guardrail UX: Whenever gw1-core detects a mode mismatch (e.g., GW2 Abilities or PrivatePlay in Official EA), a declared or static .fbmod asset-overlap conflict (e.g., Fresh-Bloom + Performance Lighting, OPS_EXPANDED_NEXUS + Graveyard Ops), or an opt-in save/cheat mutator (Debug Menu, Unlock All Achievements), the UI opens a Fluent Warning Dialog summarizing each affected mod and offering two clear actions: "Resolve Automatically" (temporarily disables conflicting mods for this launch) or "Launch anyway" (proceeds without blocking).
+   * Diagnostics Panel: Displays live checks for GW1 install path, x64 VC++ Redist status, WebView2 runtime type (Evergreen vs. runtime/webview2/), NTFS junction write test, lingering global GAME_DATA_DIR detection, gw1-frosty-worker.exe health, and tail logs (lawnlauncher.log, frosty-worker.log, dinput8-proxy.log), plus a one-click "Export Diagnostics ZIP" action.
+   * Crash Rollback & Panic Reset:
+   * Boot Recovery: On startup, inspects data/session_guard.json. If a prior Official EA or modded session ended uncleanly (power loss / crash / forced termination), automatically removes stale GAME_DATA_DIR, deletes stray dinput8.dll and launch_manifest.json from <GameDir>, and notifies the user cleanly.
+   * Last-Known-Good (LKG) Snapshots: Whenever a modded GW1 launch runs cleanly past a 45-second stability window without an abnormal exit code, gw1-core snapshots that profile's mod list as lkg_profile. If a newly modified load order crashes immediately on launch, LawnLauncher offers one-click "Rollback to Last-Known-Good Profile".
+   * Panic Vanilla Reset: One-click recovery button unstages dinput8.dll and launch_manifest.json, removes ModData\, clears GAME_DATA_DIR, and leaves GW1 100% stock.
+6. Agentic AI Infrastructure (Google Antigravity & Google AI Studio)
+LawnLauncher is structured natively for Google Antigravity (agentic local/worktree execution) paired with Google AI Studio (high-context architecture, binary format analysis, and rule/skill refinement)44.
+Division of Labor: Google AI Studio vs. Google Antigravity
+   * Google AI Studio: Use for deep architectural trade-offs, reviewing .fbmod/Frosty binary structures, auditing GPL-3.0 notices, drafting SKILL.md playbooks, and reviewing multi-file design specs before implementation.
+   * Google Antigravity: Executes scoped coding, refactoring, testing, and live UI verification inside Local Mode or isolated Git Worktree Mode using Antigravity's three-tier customization architecture (AGENTS.md, .agents/rules/*.md, .agents/skills/*/SKILL.md) plus .agents/mcp_config.json44.
+Antigravity Context Pyramid & Strict Schema Constraints
+   1. Root AGENTS.md (Always-On Contract): Plain Markdown with no YAML frontmatter, loaded automatically on every turn45. Keep concise (well under Antigravity's 24,000-byte file truncation ceiling and 20,000-token combined always_on budget)120. Pin hard invariants here: GPL-3.0 license, GW1-only scope, bundle.active = false, zero %APPDATA% writes, warn-only guardrails, and mandatory cargo xtask ci before completion.
+   2. Modular Rules (.agents/rules/*.md): Every .md file placed directly inside .agents/rules/ must start with YAML frontmatter declaring a valid snake_case trigger (always_on, model_decision, glob, or manual)—Antigravity silently drops files missing frontmatter or using camelCase like alwaysOn, and does not scan nested subdirectories without a .agents/rules.json manifest45:
+   * .agents/rules/rust-core.md (trigger: glob, globs: "crates/**/*.rs, apps/desktop/src-tauri/**/*.rs") — enforces windows-rs safety wrappers, zero global env mutations outside session_guard, NTFS junctions over elevated symlinks, and thiserror error typing.
+   * .agents/rules/svelte5-fluent.md (trigger: glob, globs: "apps/desktop/src/**/*.svelte, apps/desktop/src/**/*.ts, apps/desktop/src/**/*.css") — enforces Svelte 5 runes ($state, $derived, $effect), Fluent 2 CSS tokens, Segoe UI Variable, and zero external webfonts.
+   * .agents/rules/frosty-worker.md (trigger: glob, globs: "sidecars/gw1-frosty-worker/**/*.cs") — enforces .NET Framework 4.8 target, writable GW1 profile preservation, NDJSON stdout schema, and GPL-3.0 upstream header retention.
+   * .agents/rules/portable-invariants.md (trigger: model_decision, description: "Apply whenever touching file paths, WebView2 startup, installers, updates, or Windows Registry access.") — enforces data/webview/ isolation, runtime/webview2/ check, and zero installer/Registry drift.
+   * .agents/rules/release-checklist.md (trigger: manual) — invoked via @-mention during release tagging to verify zero installers, SHA256SUMS.txt, SignPath readiness, and GPL notices45.
+   3. On-Demand Agent Skills (.agents/skills/<name>/SKILL.md): Uses progressive disclosure (YAML frontmatter name + third-person description with concise negative triggers; keep each SKILL.md under 800 lines / 24,000 bytes; store as physical directories rather than directory symlinks due to Antigravity's symlink-skipping behavior)122:
+   * .agents/skills/tauri-svelte5-ipc/SKILL.md — typed Tauri v2 command/event contracts, WebView2 destroy/recreate tray lifecycle, and live UI checks via tauri-mcp-server.
+   * .agents/skills/frosty-gw1-pipeline/SKILL.md — .fbmod binary parsing, synthetic Frostbite fixture generation, gw1-frosty-worker.exe NDJSON protocol, and NTFS junction testing.
+   * .agents/skills/dinput8-proxy-win32/SKILL.md — Rust cdylib export forwarding, launch_manifest.json SHA-256 verification, and GardenGate/Cypress mutual exclusion.
+   * .agents/skills/portable-ci-verification/SKILL.md — running cargo xtask ci, WebdriverIO portable-isolation smoke tests, and verifying zero %APPDATA% leakage.
+   * .agents/skills/gpl-license-compliance/SKILL.md — preserving GPL-3.0 notices across Frosty, GardenGate, and Cypress touchpoints and checking cargo-deny license gates.
+Workspace MCP Configuration (.agents/mcp_config.json)
+Antigravity loads project MCP servers strictly from .agents/mcp_config.json (ignoring .mcp.json and .vscode/mcp.json) using a top-level "mcpServers" object44. Keep the toolbelt focused on four high-signal servers—wrapping npx via cmd /c for reliable Windows stdio launching126:
+
+
+
+
+
+
+JSON
+{
+ "mcpServers": {
+   "rust-analyzer": {
+     "command": "rust-analyzer-mcp",
+     "args": []
+   },
+   "tauri": {
+     "command": "cmd",
+     "args": ["/c", "npx", "-y", "@hypothesi/tauri-mcp-server"]
+   },
+   "context7": {
+     "url": "https://mcp.context7.com/mcp"
+   },
+   "microsoftLearn": {
+     "url": "https://learn.microsoft.com/api/mcp"
+   }
+ }
+}
+
+
+
+MCP Server
+	Installation / Binding
+	Primary Role in LawnLauncher
+	rust-analyzer-mcp127
+	cargo install rust-analyzer-mcp129
+	Semantic Rust hover types, diagnostics, and symbol resolution across Cargo crates and windows-rs APIs127.
+	tauri-mcp-server (@hypothesi/tauri-mcp-server)56
+	npx -y @hypothesi/tauri-mcp-server + dev-only tauri-plugin-mcp-bridge (0.13, WS port 9223, "withGlobalTauri": true) gated behind #[cfg(debug_assertions)]56
+	Exposes 19 live tools: app screenshots, Svelte 5 DOM snapshots, element interaction, console logs, and live Rust↔Frontend IPC monitoring56.
+	context7132
+	Remote HTTP https://mcp.context7.com/mcp132
+	Real-time documentation lookups for Tauri v2.13+, Svelte 5 runes, Tailwind CSS v4, rusqlite, and windows-rs134.
+	microsoftLearn135
+	Remote HTTP https://learn.microsoft.com/api/mcp (zero auth)136
+	Authoritative Win32, NTFS junction, WebView2, WinUI 3 Fluent 2 token, and SignTool/WDSI documentation136.
+	Minimal Editor Support (.vscode/)
+Provide lightweight .vscode/ files solely for local Rust, Svelte 5, and C# editing/debugging (extensions.json recommending rust-lang.rust-analyzer, svelte.svelte-vscode, tauri-apps.tauri-vscode, vadimcn.vscode-lldb; settings.json enabling clippy on save and rustfmt; tasks.json delegating to cargo xtask; launch.json for CodeLLDB debugging of lawnlauncher.exe and gw1-frosty-worker.exe). Omit deprecated .vscode/mcp.json, Copilot instruction files, and Linux devcontainers entirely.
+7. Automated CI, Portable-Only Release Pipeline & Code Signing
+Unified Quality Gates (cargo xtask ci)
+Local agents and GitHub Actions windows-latest runners execute the exact same verification gates via crates/xtask48:
+   1. Rust Formatting & Lints: cargo fmt --all --check and cargo clippy --workspace --all-targets --locked -- -D warnings48.
+   2. Supply-Chain & License Hygiene: cargo deny check (enforcing GPL-3.0 compatible licenses and zero unpatched advisories)48.
+   3. Frontend Type & Rune Safety: npm run check (svelte-check --tsconfig ./tsconfig.json) and unit tests inside apps/desktop.
+   4. Synthetic-Fixture Rust Test Suite: cargo nextest run --workspace --profile ci48 covering:
+   * Binary .fbmod header, metadata, and asset-conflict parsing (gw1-fbmod).
+   * Unprivileged NTFS junction creation/teardown and build-hash caching against synthetic Data/ + Update/Patch/Data/ trees (gw1-frosty-bridge).
+   * RAII session_guard.json crash recovery, mode-specific launch arguments, and warn-only guardrail rules (gw1-core, gw1-launcher).
+   * launch_manifest.json serialization, mutual-exclusion rejection (GardenGate + Cypress simultaneously), and SHA-256 mismatch rejection (gw1-dinput8-proxy).
+   * Resumable asset download + atomic app-only swapper verification (gw1-assets).
+   5. Sidecar Build Verification: Builds sidecars/gw1-frosty-worker targeting net48 and runs a mock --self-test NDJSON handshake.
+   6. WebdriverIO Portable-Isolation Smoke Test: On windows-latest, installs matching Edge WebDriver via msedgedriver-tool, launches the release --no-bundle lawnlauncher.exe from an isolated temp directory, drives core UI smoke assertions via WebdriverIO + tauri-driver46, and fails CI if:
+   * Any file was created under %APPDATA%\*LawnLauncher* or %LOCALAPPDATA%\*LawnLauncher* (verifying data/webview/ isolation).
+   * Any .msi or -setup.exe file exists in the output artifact tree.
+GitHub Actions Workflows (.github/workflows/)
+Install Rust CI tools via taiki-e/install-action (avoiding slow cargo install rebuilds) and cache builds via Swatinem/rust-cache48.
+1. Continuous Integration (.github/workflows/ci.yml)
+
+
+
+
+
+
+YAML
+name: CI (Windows)
+on:
+ pull_request:
+ push:
+   branches: ["main"]
+permissions:
+ contents: read
+
+jobs:
+ gates:
+   runs-on: windows-latest
+   steps:
+     - uses: actions/checkout@v4
+     - uses: dtolnay/rust-toolchain@stable
+       with:
+         targets: x86_64-pc-windows-msvc
+         components: rustfmt, clippy
+     - uses: Swatinem/rust-cache@v2
+       with:
+         save-if: ${{ github.ref == 'refs/heads/main' }}
+     - uses: taiki-e/install-action@v2
+       with:
+         tool: cargo-nextest, cargo-deny
+     - uses: actions/setup-node@v4
+       with:
+         node-version: "24"
+         cache: "npm"
+         cache-dependency-path: apps/desktop/package-lock.json
+     - name: Install Frontend Dependencies
+       working-directory: apps/desktop
+       run: npm ci
+     - name: Run Unified Quality Gates
+       run: cargo xtask ci
+
+ e2e-portable-smoke:
+   needs: gates
+   runs-on: windows-latest
+   steps:
+     - uses: actions/checkout@v4
+     - uses: dtolnay/rust-toolchain@stable
+       with:
+         targets: x86_64-pc-windows-msvc
+     - uses: Swatinem/rust-cache@v2
+       with:
+         save-if: false
+     - uses: actions/setup-node@v4
+       with:
+         node-version: "24"
+         cache: "npm"
+         cache-dependency-path: apps/desktop/package-lock.json
+     - name: Install msedgedriver & tauri-driver
+       shell: pwsh
+       run: |
+         cargo install --git https://github.com/chippers/msedgedriver-tool --locked
+         & "$HOME\.cargo\bin\msedgedriver-tool.exe"
+         "$PWD" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+         cargo install tauri-driver --locked
+      - name: Build Portable Release (--no-bundle) & Run Isolation Smoke Test
+       run: cargo xtask verify-portable-isolation
+
+2. Portable-Only Release & Signing (.github/workflows/release-portable.yml)
+
+
+
+
+
+
+YAML
+name: Portable Release
+on:
+ push:
+   tags: ["v*.*.*"]
+permissions:
+ contents: write
+
+jobs:
+ package-portable:
+   runs-on: windows-latest
+   steps:
+     - uses: actions/checkout@v4
+       with:
+         persist-credentials: false
+     - uses: dtolnay/rust-toolchain@stable
+       with:
+         targets: x86_64-pc-windows-msvc
+     - uses: Swatinem/rust-cache@v2
+     - uses: actions/setup-node@v4
+       with:
+         node-version: "24"
+         cache: "npm"
+         cache-dependency-path: apps/desktop/package-lock.json
+     - name: Build Portable App, Rust dinput8 Proxy & .NET 4.8 Frosty Worker
+       run: cargo xtask package-portable --tag ${{ github.ref_name }}
+     - name: Enforce Zero Installers & Generate SHA256SUMS
+       shell: pwsh
+       run: |
+         if (Get-ChildItem dist -Include *.msi,*-setup.exe -Recurse) {
+           throw "Forbidden installer artifact detected in dist/!"
+         }
+         Get-FileHash dist\*.zip -Algorithm SHA256 |
+           ForEach-Object { "_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+           Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
+      - name: Upload Unsigned Release Artifact (SignPath Handoff)
+       uses: actions/upload-artifact@v4
+       with:
+         name: lawnlauncher-unsigned-${{ github.ref_name }}
+         path: |
+           dist/lawnlauncher-${{ github.ref_name }}-win64-portable.zip
+           dist/SHA256SUMS.txt
+
+(A companion manual workflow_dispatch workflow, .github/workflows/mod-assets-publish.yml, validates every staged asset is < 2,000,000,000 bytes91, computes exact SHA-256 digests, uploads assets to the standing mod-assets release tag, and outputs an updated mods-manifest.json.)
+Code Signing & SmartScreen Mitigation Strategy
+Because LawnLauncher ships a portable .exe alongside a custom dinput8.dll proxy, SmartScreen reputation and antivirus hygiene are built into the release process from day one:
+   1. SignPath Foundation (Primary Signing Target): Free HSM-backed OV code signing for qualifying open-source projects via GitHub Actions (publisher appears as SignPath Foundation)40. Eligibility requires a public repository, initial release history, documented functionality, and SignPath Code of Conduct compliance40. Because third-party game-hooking DLLs (GardenGate, Cypress, PvZ-GW-Map-Loader, GW1-CameraTools) are downloaded on demand from the separate mod-assets release rather than bundled inside the signed app archive, SignPath signs strictly our own clean, auditable GPL-3.0 binaries (lawnlauncher.exe, dinput8.dll, gw1-frosty-worker.exe).
+   2. Microsoft WDSI Software Developer Portal: Proactively submit every tagged release's lawnlauncher.exe and dinput8.dll through https://www.microsoft.com/en-us/wdsi/filesubmission under the Software developer track (free; false positives typically resolve within 1–3 business days)42.
+   3. Verifiable Checksums: Publish SHA256SUMS.txt alongside every v*.*.* portable ZIP and embed exact SHA-256 digests in mods-manifest.json and launch_manifest.json.
+8. Phased Implementation Roadmap
+Each milestone has tight, machine-verifiable exit criteria tailored for autonomous execution in Google Antigravity:
+Milestone
+	Scope & Deliverables
+	Automated Exit Criteria
+	M0 — Workspace, Antigravity Context & Portable CI Skeleton
+	Initialize Cargo workspace (gw1-*, xtask), Tauri v2 (>= 2.13) + Svelte 5 + TS shell (bundle.active = false, data/webview/ isolation, runtime/webview2/ check, Win32 winget prompt), GPL-3.0 LICENSE, root AGENTS.md, .agents/rules/*.md, .agents/skills/*/SKILL.md, .agents/mcp_config.json, and .github/workflows/ci.yml.
+	cargo xtask ci green on windows-latest; WebdriverIO smoke test boots lawnlauncher.exe, confirms Fluent 2 Light/Dark theme rendering via tauri-mcp-server, and asserts zero %APPDATA% writes and zero .msi/-setup.exe outputs.
+	M1 — Native Win11 UI Polish, Game Discovery & .fbmod Inspector
+	Implement window-vibrancy Mica, live Windows AccentColor (ABGR) & AppsUseLightTheme sync, GW1 install discovery (EA/Origin Registry + picker; no Steam), x64 VC++ Redist preflight, SQLite state (gw1-core), and native Rust .fbmod header/metadata/asset-conflict parser (gw1-fbmod).
+	Unit tests pass on synthetic .fbmod conflict pairs and Registry/path fixtures; live theme/accent toggle updates Svelte 5 CSS tokens cleanly without reload.
+	M2 — Hybrid Frosty Worker & Unprivileged ModData Cache
+	Build stripped .NET Framework 4.8 sidecars/gw1-frosty-worker with writable GW1 profile and NDJSON progress protocol; wire gw1-frosty-bridge with unprivileged NTFS Directory Junctions and SHA-256 build caching.
+	Integration test compiles synthetic mod profile without admin elevation, verifies NTFS junctions and cached second-run skip, and streams progress events into Svelte 5 UI.
+	M3 — Rust dinput8.dll Proxy, 4 Launch Modes & Tray Memory-Drop
+	Build crates/gw1-dinput8-proxy (DirectInput8Create forwarding, launch_manifest.json SHA-256 verification, GardenGate/Cypress mutual exclusion, delayed companion loading), implement all 4 launch modes (Official EA RAII GAME_DATA_DIR + EABackgroundService guard, Offline AI -level/-Game.DefaultLayerInclusion automation, GardenGate & Cypress local/host/direct-IP profiles), and implement WebView2 destroy/recreate tray mode (< 10 MB).
+	Proxy unit/integration tests validate mutual exclusion and SHA-256 rejection; crash-simulation test proves session_guard.json restores clean state on restart; tray mode drops resident memory < 10 MB during mock game process run.
+	M4 — Pre-Staging Audit, mod-assets Delivery & Warn-Only Guardrails
+	Complete pre-implementation binary verification (Fresh-Bloom format check, Performance Lighting extension check, unlisted sizes for GW2 Abilities & Scuffed AI, OPS_EXPANDED_NEXUS version check); publish standing mod-assets GitHub Release; implement gw1-assets auto-core/on-enable-heavy fetcher, local .fbmod/.zip import, warn-only guardrail dialogs with "Launch anyway" override, Diagnostics panel, and LKG Crash Rollback / Panic Vanilla Reset.
+	End-to-end test verifies auto-download of Core Pack/tools on empty folder, deferred download of Tier 2 heavy mod on toggle, local import conflict detection, and "Launch anyway" override behavior.
+	M5 — Atomic App-Only Updater, Portable Release v1.0 & SignPath Onboarding
+	Implement atomic portable ZIP self-updater (swapping only App-Owned files while preserving data/, profiles/, mods/, and downloaded DLLs); run release-portable.yml for v1.0.0-win64-portable.zip + SHA256SUMS.txt; submit initial release to Microsoft WDSI and apply for SignPath Foundation OSS signing.
+	Simulated v1.0.0 → v1.0.1 portable update preserves user SQLite DB, profiles, and local/heavy mods intact; SHA256SUMS.txt validates cleanly; zero installer artifacts exist on GitHub Releases.
+	Works cited
+   1. https://recomp.gg/g/plants-vs-zombies-garden-warfare
+   2. For PvZ GW1 players on W : r/PvZGardenWarfare - Reddit, https://www.reddit.com/r/PvZGardenWarfare/comments/1y5gevj/for_pvz_gw1_players_on_w/
+   3. tauri@2.13.0, https://tauri.app/release/tauri/v2.13.0/
+   4. GitHub - velunahq/veluna: Ad-free desktop music streaming, https://github.com/rry0ku/veluna
+   5. Gw1 PrivatePlay(with ai) at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19?tab=description
+   6. Game Details for Plants vs. Zombies Garden Warfare 2: Deluxe Edition, https://www.protondb.com/app/1922560
+   7. GW1 Cinematic Tools at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/25
+   8. GitHub - PvZ-Cypress/Cypress: Dedicated servers for Plants vs, https://github.com/PvZ-Cypress/Cypress
+   9. rustdllproxy - crates.io: Rust Package Registry, https://crates.io/crates/rustdllproxy
+   10. What is it? How to open an FBMOD file? - FILExt, https://filext.com/file-extension/FBMOD
+   11. https://domenic.me/windows-native-dev/
+   12. GitHub - B6sse/modManager: Custom fork of Frosty Mod Manager, https://github.com/B6sse/modManager
+   13. Frosty mod manager with gw1 profile + linux patch - GameBanana, https://gamebanana.com/tools/19029
+   14. Creating symbolic links without developer mode or elevation fails, https://github.com/dotnet/runtime/issues/62975
+   15. Fix for Frosty Mod Manager not launching game via Steam/EA app, https://www.reddit.com/r/DragonAgeInqusition/comments/159n6y0/fix_for_frosty_mod_manager_not_launching_game_via/
+   16. FrostyFix-Old/README.md at master - GitHub, https://github.com/Dyvinia/FrostyFix-Old/blob/master/README.md
+   17. gw2 wont launch on pc ea app. help? : r/PvZGardenWarfare - Reddit, https://www.reddit.com/r/PvZGardenWarfare/comments/1eq95t1/gw2_wont_launch_on_pc_ea_app_help/
+   18. My Battlefront II will literally just not launch (EA Desktop) - Reddit, https://www.reddit.com/r/StarWarsBattlefront/comments/uxz3z9/my_battlefront_ii_will_literally_just_not_launch/
+   19. LootWeave/desktop/src/main.rs at main · schorsch888/LootWeave, https://github.com/schorsch888/LootWeave/blob/main/desktop/src/main.rs
+   20. Command Line Interface - Tauri, https://v2.tauri.app/reference/cli/
+   21. 2.0 System Tray only app (close all webview windows without exit), https://github.com/orgs/tauri-apps/discussions/11489
+   22. Building my own Discord alternative with Tauri, currently using, https://www.reddit.com/r/tauri/comments/1y956zt/building_my_own_discord_alternative_with_tauri/
+   23. GitHub Release File Size Limit: 2 GiB Ceiling and Workarounds, https://fast.io/resources/github-release-file-size-limit/
+   24. About releases - GitHub Docs, https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases
+   25. Get Pvzgw1 on Pc If You Want To - Newgrounds.com, https://www.newgrounds.com/bbs/topic/1561985
+   26. GardenGate/Docs/LINUX.md at main - GitHub, https://github.com/nocss42/GardenGate/blob/main/Docs/LINUX.md
+   27. Guide :: How to play PvZGW2 on Steam Deck, https://steamcommunity.com/sharedfiles/filedetails/?id=3262936719
+   28. GardenGate is the first public, open source private server ... - GitHub, https://github.com/nocss42/GardenGate
+   29. FrostyToolsuite - GitHub, https://github.com/FrostyToolsuite/FrostyToolsuite
+   30. window_vibrancy - Rust - Docs.rs, https://docs.rs/window-vibrancy
+   31. Bringing Fluent Design to a Tauri App on Windows 11 - AlvaSuite · ., https://alvasuite.com/en/blog/alvabars-windows-11-fluent-ui/
+   32. Common_themeresources_any.xaml - microsoft - GitHub, https://github.com/microsoft/microsoft-ui-xaml/blob/main/controls/dev/CommonStyles/Common_themeresources_any.xaml
+   33. Windows 11 外观美化指南：从注册表到第三方工具的工程化实践, https://blog.csdn.net/weixin_29587015/article/details/170367458
+   34. Frosty Mod Manager won't Load GW1 : r/PvZGardenWarfare - Reddit, https://www.reddit.com/r/PvZGardenWarfare/comments/1kbv3zi/frosty_mod_manager_wont_load_gw1/
+   35. Releases · GalaxyEham/FrostyToolSuite - GitHub, https://github.com/GalaxyEham/FrostyToolSuite/releases
+   36. https://docs.rs/frostbite-formats/latest/frostbite_formats/
+   37. Upgrade .NET Framework target to 4.8 and drop Sitecore 8 support, https://github.com/SitecorePowerShell/Console/issues/1410
+   38. Is it possible to create a standalone binary? · tauri-apps - GitHub, https://github.com/orgs/tauri-apps/discussions/3048
+   39. Microsoft Edge WebView2 Runtime Download - winstall, https://winstall.app/apps/Microsoft.EdgeWebView2Runtime
+   40. Free Code Signing Certificates in 2026, https://comparecheapssl.com/free-code-signing-certificate-and-how-to-get-it/
+   41. SignPath Foundation, https://signpath.org/
+   42. Submit a file for malware analysis - Microsoft Security Intelligence, https://www.microsoft.com/en-us/wdsi/filesubmission
+   43. Windows Defender false positives on Go binaries (Wacatac.C!ml, https://github.com/aws-solutions-library-samples/guidance-for-claude-code-with-amazon-bedrock/issues/649
+   44. Customization discovery | Google Antigravity Docs, https://antigravity.google/docs/customization-discovery/
+   45. Rules | Google Antigravity Docs, https://antigravity.google/docs/rules/
+   46. Continuous Integration - Tauri, https://v2.tauri.app/develop/tests/webdriver/ci/
+   47. Quick Start | WebdriverIO, https://webdriver.io/docs/desktop-testing/tauri/quick-start
+   48. Add CI workflows and `cargo xtask ci` · Issue #9 - auditstream - GitHub, https://github.com/auditstream/auditstream/issues/9
+   49. Battlefront 2 - FBMOD files - Compressed files and methods - ResHax, https://reshax.com/topic/716-battlefront-2-fbmod-files/
+   50. Windows 11 Pro: Policy in Edge Browser nicht deaktivierbar, lädt, https://www.trojaner-board.de/log-analyse-auswertung/204377-windows-11-pro-policy-edge-browser-deaktivierbar-laedt-activeserachbar-me-hijacker-erweiterung-2-print.html
+   51. Process exited with code 0xC0000005 · Issue #20 · PvZ-Cypress, https://github.com/PvZ-Cypress/Cypress/issues/20
+   52. natv1337/PvZ-GW-Map-Loader - Garden Warfare on PC - GitHub, https://github.com/natv1337/PvZ-GW-Map-Loader
+   53. How To Play Old Garden Warfare 2 Versions in 2026 - YouTube, https://www.youtube.com/watch?v=sAcuYADVe9Y
+   54. GitHub - lcdr/mod_loader, https://github.com/lcdr/mod_loader
+   55. Frosty builds with both gw1 profile + linux patch · GitHub, https://github.com/Twig6943/FrostyToolsuiteGW1Linux
+   56. https://hypothesi.github.io/mcp-server-tauri/
+   57. @tauri-apps/api - npm, https://www.npmjs.com/package/@tauri-apps/api
+   58. A Svelte TypeScript example without the boilerplate - Arc.dev, https://arc.dev/employer-blog/typescript-in-svelte/
+   59. Svelte 5 migration guide, https://svelte.dev/docs/svelte/v5-migration-guide
+   60. Web Dev Tech Stack Reference | RanzLappen, https://ranzlappen.com/references/web-dev-tech-stack/
+   61. Svelte 5 完全指南：从入门到跨端应用开发- 简介 - TouchAll技术博客, https://blog.touchall.tech/archives/svelte-5-wan-quan-zhi-nan-cong-ru-men-dao-kua-duan-ying-yong-kai-fa---jian-jie
+   62. 基于Tauri + Rust + Svelte 构建跨平台视频下载器omniget 实战- CSDN, https://www.csdn.net/detail/webblog_89992370/68089
+   63. Fluent 2 - libwinui, https://libwinui.com/background/themes/fluent2/
+   64. PS5_MihawkOS/DESIGN.md at main · mihawk-99/PS5_MihawkOS, https://github.com/mihawk-99/PS5_MihawkOS/blob/main/DESIGN.md
+   65. whales-launcher/docs/design/winui3-visual-spec.md at main - GitHub, https://github.com/IDKWhatID2Use/whales-launcher/blob/main/docs/design/winui3-visual-spec.md
+   66. [feat] Prevent exit when all windows are closed #13511 - GitHub, https://github.com/tauri-apps/tauri/issues/13511
+   67. Windows Installer | Tauri, https://v2.tauri.app/distribute/windows-installer/
+   68. Distribute - Tauri, https://v2.tauri.app/distribute/
+   69. https://v2.tauri.app/reference/webview-versions/
+   70. Release notes for the WebView2 Runtime - Microsoft Learn, https://learn.microsoft.com/en-us/microsoft-edge/webview2/release-notes/runtime/
+   71. WebView2 working without WebView2 Runtime - Stack Overflow, https://stackoverflow.com/questions/68388942/webview2-working-without-webview2-runtime
+   72. Frosty Mod Manager Linux Patch at Mass Effect Andromeda Nexus, https://www.nexusmods.com/masseffectandromeda/mods/1190?tab=posts
+   73. GitHub - Kalmarv/frostbite-formats: Readers and writers for, https://github.com/Kalmarv/frostbite-formats
+   74. FrostyToolsuite/FrostyCli/README.md at master - GitHub, https://github.com/FrostyToolsuite/FrostyToolsuite/blob/master/FrostyCli/README.md
+   75. GitHub - mitsuhiko/frostbite2-stuff: Python libs for accessing Frostbite, https://github.com/mitsuhiko/frostbite2-stuff
+   76. How to use the "symlinks without elevation" feature ... - Super User, https://superuser.com/questions/1274164/how-to-use-the-symlinks-without-elevation-feature-from-the-windows-10-creators
+   77. [BUG] Symlink deployment fails with elevation error unless Windows, https://github.com/nexus-mods/vortex/issues/23120
+   78. Gw1 PrivatePlay(with ai) at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19?tab=posts
+   79. Gw1 private play with ai mod : r/PvZGardenWarfare - Reddit, https://www.reddit.com/r/PvZGardenWarfare/comments/1y9v2xc/gw1_private_play_with_ai_mod/
+   80. GlennnM/FlashPrivateServer — GitHub trending stats & insights, https://trendshift.io/repositories/357142
+   81. GardenGate: Private servers for GW1 AND 2 have finally released!, https://www.reddit.com/r/PvZGardenWarfare/comments/1q3zgux/gardengate_private_servers_for_gw1_and_2_have/
+   82. Cypress Launcher? : r/PvZGardenWarfare - Reddit, https://www.reddit.com/r/PvZGardenWarfare/comments/1swy9ti/cypress_launcher/
+   83. Releases · PvZ-Cypress/Cypress - GitHub, https://github.com/PvZ-Cypress/Launcher/releases
+   84. Скачать Plants vs. Zombies Garden Warfare - GoFrag, https://gofrag.ru/eksheny/plants-vs-zombies-garden-warfare
+   85. Issues · PvZ-Cypress/Cypress - GitHub, https://github.com/PvZ-Cypress/Launcher/issues
+   86. Offline / localhost mode without EA login (GW2) · Issue #65 - GitHub, https://github.com/PvZ-Cypress/Cypress/issues/65
+   87. Top mods at Plants vs. Zombies: Garden Warfare Nexus, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/topalltime?offset=-3&adult=2&cat=0
+   88. UI Remastered - Plants vs. Zombies: Garden Warfare - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/46?tab=files
+   89. https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13?tab=files
+   90. GitHub File Size Limit: 25MB, 50MB, 100MB and How to Push Large, https://compresto.app/blog/github-file-size-limit
+   91. Github confuses 2 GB with 2 GiB in the release limit #61733, https://github.com/orgs/community/discussions/61733
+   92. Plants vs. Zombies: Garden Warfare Mods - Nexus Mods, https://www.nexusmods.com/games/plantsvszombiesgardenwarfare/mods?sort=endorsements
+   93. Gw1 PrivatePlay(with ai) at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19
+   94. Releases · natv1337/PVZShooterHax - GitHub, https://github.com/natv1337/PVZShooterHax/releases
+   95. GW1 Cinematic Tools - Garden Warfare Nexus, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/25?tab=files&version_history=37
+   96. GW1 Cinematic Tools at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/25?tab=files&version_history=58
+   97. Global Matchmaking at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/37?tab=files&version_history=57
+   98. Global Matchmaking at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/37
+   99. PVZ GW1 - Night Maps at Plants vs. Zombies: Garden ... - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/27?tab=files&version_history=39
+   100. PVZ GW1 - Night Maps at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/27?tab=files
+   101. GW1 - Gestures without restriction Mod at Plants vs. Zombies, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/7?tab=files&version_history=10
+   102. OPS_EXPANDED_NEXUS at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/70?tab=files&file_id=105
+   103. Plants vs. Zombies: Garden Warfare - Nexus Mods, https://www.nexusmods.com/games/plantsvszombiesgardenwarfare
+   104. https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/20
+   105. Debug menu (for pvz gw1) - Garden Warfare Nexus, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/51
+   106. Debug menu (for pvz gw1) at Plants vs. Zombies: Garden Warfare, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/51?tab=files&version_history=78
+   107. Debug menu (for pvz gw1) at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/51?tab=posts
+   108. GW1 Unlock All Achievements - Todos los Logros - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/2
+   109. GW2 Abilities in GW1 Mod for Plants vs. Zombies: Garden Warfare, https://gamebanana.com/mods/684131
+   110. Top mods at Plants vs. Zombies: Garden Warfare Nexus, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/topalltime?offset=10&adult=2&cat=0
+   111. GW1 Scuffed AI Mod - Garden Warfare Nexus, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/33
+   112. UI Remastered Mod for Plants vs. Zombies: Garden Warfare, https://gamebanana.com/mods/657219
+   113. UI Remastered - Plants vs. Zombies: Garden Warfare - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/46
+   114. Fresh-Bloom PvZ GW remasterd at Plants vs. Zombies: Garden, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13?tab=files&version_history=20
+   115. Fresh-Bloom PvZ GW remasterd at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13?tab=files&file_id=15
+   116. https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13
+   117. PVZ GW1 - Graveyard Ops at Plants vs. Zombies - Nexus Mods, https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52?tab=files&version_history=80
+   118. Get Started with Google Antigravity, https://www.skills.google/focuses/163036?parent=catalog
+   119. Spec-Driven ADK Agent Development with Antigravity and Spec-kit, https://codelabs.developers.google.com/sdd-adk-antigravity
+   120. Antigravity Rules: Where They Go, Triggers & Limits (2026), https://www.antigravityskills.org/antigravity-rules
+   121. Spectra/FINDINGS-multi-client-gap-v2.md at main - GitHub, https://github.com/AutomateThePlanet/Spectra/blob/main/FINDINGS-multi-client-gap-v2.md
+   122. Agent skills | Google Antigravity Docs, https://antigravity.google/docs/skills/
+   123. Workspace skills under .agents/skills/ are not discovered when, https://discuss.ai.google.dev/t/workspace-skills-under-agents-skills-are-not-discovered-when-using-directory-symlinks-antigravity-2-0-macos/206205
+   124. Google Antigravity (2.0) Plugin for Nowledge Mem - GitHub, https://github.com/nowledge-co/nowledge-mem-google-antigravity
+   125. Build plugins | Google Antigravity Docs, https://antigravity.google/docs/build-plugins/
+   126. MCP Clients - Context7, https://context7.com/docs/resources/all-clients
+   127. rust-analyzer-mcp 0.2.0 - Docs.rs, https://docs.rs/crate/rust-analyzer-mcp/0.2.0
+   128. zeenix/rust-analyzer-mcp: A Model Context Protocol (MCP) server, https://github.com/zeenix/rust-analyzer-mcp
+   129. rust-analyzer-mcp - Crates.io, https://crates.io/crates/rust-analyzer-mcp
+   130. Rust Analyzer MCP: Rust IDE Intelligence for Coding Agents, https://mcpmarket.com/server/rust-analyzer
+   131. GitHub - hypothesi/mcp-server-tauri: A Model Context Protocol (MCP, https://github.com/hypothesi/mcp-server-tauri
+   132. VS Code - Context7 MCP, https://context7.com/docs/clients/vscode
+   133. Context7 MCP Server - Visual Studio Marketplace, https://marketplace.visualstudio.com/items?itemName=Upstash.context7-mcp
+   134. How Context7 MCP by Upstash Transformed My VSCode ... - Medium, https://medium.com/@matteo28/how-context7-mcp-by-upstash-transformed-my-vscode-and-copilot-workflow-1658a7826ec4
+   135. skills/.vscode/mcp.json at main · microsoft/skills · GitHub, https://github.com/microsoft/skills/blob/main/.vscode/mcp.json
+   136. Add and use MCP servers in VS Code, https://code.visualstudio.com/docs/agent-customization/mcp-servers
+   137. Code signing options for Windows app developers - Microsoft Learn, https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options
+   138. What to Do When Defender Flags Your App as Malware, https://comcomponent.com/en/blog/windows-defender-false-positive-guide/
