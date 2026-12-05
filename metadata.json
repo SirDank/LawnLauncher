@@ -1,0 +1,5 @@
+{
+  "name": "LawnLauncher",
+  "description": "Portable, Windows-native mod manager, offline AI bot launcher, and private-server launch hub for Plants vs. Zombies: Garden Warfare 1.",
+  "requestFramePermissions": []
+}

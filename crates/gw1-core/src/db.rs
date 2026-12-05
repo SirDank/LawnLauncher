@@ -1,0 +1,504 @@
+// LawnLauncher — Portable GW1 Mod Manager & Launch Hub
+// Copyright (C) 2026 SirDank and LawnLauncher contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::models::{
+    LaunchMode, LkgSnapshot, ModGuardrails, ModProfile, ModRecord, ProfileModEntry,
+};
+use crate::paths::validate_profile_id;
+use crate::{CoreError, Result};
+use chrono::Utc;
+use rusqlite::{params, Connection, OptionalExtension};
+use std::path::Path;
+use uuid::Uuid;
+
+pub struct StateStore {
+    conn: Connection,
+}
+
+impl StateStore {
+    pub fn open(db_path: &Path) -> Result<Self> {
+        if let Some(parent) = db_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(db_path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let store = Self { conn };
+        store.migrate()?;
+        store.seed_default_profiles()?;
+        Ok(store)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let store = Self { conn };
+        store.migrate()?;
+        store.seed_default_profiles()?;
+        Ok(store)
+    }
+
+    fn migrate(&self) -> Result<()> {
+        self.conn.execute_batch(
+            r#"
+            CREATE TABLE IF NOT EXISTS mods (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                version TEXT NOT NULL,
+                tier TEXT NOT NULL,
+                category TEXT NOT NULL,
+                format TEXT NOT NULL,
+                fbmod_version INTEGER,
+                source_relpath TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                download_policy TEXT NOT NULL,
+                installed INTEGER NOT NULL DEFAULT 0,
+                local_import INTEGER NOT NULL DEFAULT 0,
+                opt_in_mutator INTEGER NOT NULL DEFAULT 0,
+                description TEXT NOT NULL DEFAULT '',
+                guardrails_json TEXT NOT NULL DEFAULT '{}',
+                touched_assets_json TEXT NOT NULL DEFAULT '[]'
+            );
+
+            CREATE TABLE IF NOT EXISTS profiles (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS profile_mods (
+                profile_id TEXT NOT NULL,
+                mod_id TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                load_order INTEGER NOT NULL,
+                PRIMARY KEY (profile_id, mod_id),
+                FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE,
+                FOREIGN KEY (mod_id) REFERENCES mods(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS lkg_snapshots (
+                id TEXT PRIMARY KEY,
+                profile_id TEXT NOT NULL,
+                mode TEXT NOT NULL,
+                captured_at TEXT NOT NULL,
+                session_duration_secs INTEGER NOT NULL,
+                enabled_mod_ids_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS build_cache (
+                profile_id TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            "#,
+        )?;
+        Ok(())
+    }
+
+    fn seed_default_profiles(&self) -> Result<()> {
+        let defaults = [
+            (
+                "official-safe",
+                "Official Safe QoL",
+                "Safe client-side quality-of-life mods for Official EA play.",
+            ),
+            (
+                "offline-ai",
+                "Offline PrivatePlay",
+                "Preconfigured for Offline AI bot matches with PrivatePlay.",
+            ),
+            (
+                "gardengate-coop",
+                "GardenGate Co-op",
+                "Local, hosted, or direct-IP GardenGate private server profile.",
+            ),
+            (
+                "cypress-host",
+                "Cypress Host",
+                "Local, hosted, or direct-IP Cypress private server profile.",
+            ),
+        ];
+
+        for (id, name, desc) in defaults {
+            self.conn.execute(
+                "INSERT OR IGNORE INTO profiles (id, name, description) VALUES (?1, ?2, ?3)",
+                params![id, name, desc],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn upsert_mod(&self, record: &ModRecord) -> Result<()> {
+        let guardrails_json = serde_json::to_string(&record.guardrails)?;
+        let assets_json = serde_json::to_string(&record.touched_assets)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO mods (
+                id, name, version, tier, category, format, fbmod_version, source_relpath,
+                size_bytes, sha256, download_policy, installed, local_import, opt_in_mutator,
+                description, guardrails_json, touched_assets_json
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                version = excluded.version,
+                tier = excluded.tier,
+                category = excluded.category,
+                format = excluded.format,
+                fbmod_version = COALESCE(excluded.fbmod_version, mods.fbmod_version),
+                source_relpath = excluded.source_relpath,
+                size_bytes = excluded.size_bytes,
+                sha256 = excluded.sha256,
+                download_policy = excluded.download_policy,
+                installed = excluded.installed,
+                local_import = excluded.local_import,
+                opt_in_mutator = excluded.opt_in_mutator,
+                description = excluded.description,
+                guardrails_json = excluded.guardrails_json,
+                touched_assets_json = CASE
+                    WHEN excluded.touched_assets_json != '[]' THEN excluded.touched_assets_json
+                    ELSE mods.touched_assets_json
+                END
+            "#,
+            params![
+                record.id,
+                record.name,
+                record.version,
+                record.tier,
+                record.category,
+                record.format,
+                record.fbmod_version.map(i64::from),
+                record.source_relpath,
+                record.size_bytes as i64,
+                record.sha256,
+                record.download_policy,
+                i32::from(record.installed),
+                i32::from(record.local_import),
+                i32::from(record.opt_in_mutator),
+                record.description,
+                guardrails_json,
+                assets_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_mods(&self) -> Result<Vec<ModRecord>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, name, version, tier, category, format, fbmod_version, source_relpath,
+                   size_bytes, sha256, download_policy, installed, local_import, opt_in_mutator,
+                   description, guardrails_json, touched_assets_json
+            FROM mods
+            ORDER BY CASE tier WHEN 'core' THEN 0 WHEN 'heavy' THEN 1 ELSE 2 END, name ASC
+            "#,
+        )?;
+
+        let rows = stmt.query_map([], |row| {
+            let guardrails_str: String = row.get(15)?;
+            let assets_str: String = row.get(16)?;
+            let guardrails: ModGuardrails =
+                serde_json::from_str(&guardrails_str).unwrap_or_default();
+            let touched_assets: Vec<String> = serde_json::from_str(&assets_str).unwrap_or_default();
+            Ok(ModRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                version: row.get(2)?,
+                tier: row.get(3)?,
+                category: row.get(4)?,
+                format: row.get(5)?,
+                fbmod_version: row.get::<_, Option<i64>>(6)?.map(|v| v as u32),
+                source_relpath: row.get(7)?,
+                size_bytes: row.get::<_, i64>(8)? as u64,
+                sha256: row.get(9)?,
+                download_policy: row.get(10)?,
+                installed: row.get::<_, i32>(11)? != 0,
+                local_import: row.get::<_, i32>(12)? != 0,
+                opt_in_mutator: row.get::<_, i32>(13)? != 0,
+                description: row.get(14)?,
+                guardrails,
+                touched_assets,
+            })
+        })?;
+
+        let mut mods = Vec::new();
+        for row in rows {
+            mods.push(row?);
+        }
+        Ok(mods)
+    }
+
+    pub fn list_profiles(&self) -> Result<Vec<ModProfile>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, description FROM profiles ORDER BY name ASC")?;
+        let profile_rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+
+        let mut profiles = Vec::new();
+        for row in profile_rows {
+            let (id, name, description) = row?;
+            let mods = self.list_profile_mods(&id)?;
+            profiles.push(ModProfile {
+                id,
+                name,
+                description,
+                mods,
+            });
+        }
+        Ok(profiles)
+    }
+
+    pub fn get_profile(&self, profile_id: &str) -> Result<ModProfile> {
+        let row: Option<(String, String, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, name, description FROM profiles WHERE id = ?1",
+                params![profile_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        let (id, name, description) =
+            row.ok_or_else(|| CoreError::NotFound(format!("profile '{profile_id}'")))?;
+        let mods = self.list_profile_mods(&id)?;
+        Ok(ModProfile {
+            id,
+            name,
+            description,
+            mods,
+        })
+    }
+
+    pub fn create_profile(&self, id: &str, name: &str, description: &str) -> Result<()> {
+        validate_profile_id(id)?;
+        self.conn.execute(
+            "INSERT INTO profiles (id, name, description) VALUES (?1, ?2, ?3)",
+            params![id, name, description],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_profile_mods(&self, profile_id: &str) -> Result<Vec<ProfileModEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT mod_id, enabled, load_order FROM profile_mods WHERE profile_id = ?1 ORDER BY load_order ASC",
+        )?;
+        let rows = stmt.query_map(params![profile_id], |r| {
+            Ok(ProfileModEntry {
+                mod_id: r.get(0)?,
+                enabled: r.get::<_, i32>(1)? != 0,
+                load_order: r.get(2)?,
+            })
+        })?;
+        let mut entries = Vec::new();
+        for r in rows {
+            entries.push(r?);
+        }
+        Ok(entries)
+    }
+
+    pub fn set_profile_mod_enabled(
+        &self,
+        profile_id: &str,
+        mod_id: &str,
+        enabled: bool,
+    ) -> Result<()> {
+        let next_order: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(load_order), -1) + 1 FROM profile_mods WHERE profile_id = ?1",
+            params![profile_id],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            r#"
+            INSERT INTO profile_mods (profile_id, mod_id, enabled, load_order)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(profile_id, mod_id) DO UPDATE SET enabled = excluded.enabled
+            "#,
+            params![profile_id, mod_id, i32::from(enabled), next_order],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_profile_load_order(
+        &self,
+        profile_id: &str,
+        ordered_mod_ids: &[String],
+    ) -> Result<()> {
+        for (idx, mod_id) in ordered_mod_ids.iter().enumerate() {
+            self.conn.execute(
+                "UPDATE profile_mods SET load_order = ?1 WHERE profile_id = ?2 AND mod_id = ?3",
+                params![idx as i64, profile_id, mod_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn record_lkg_snapshot(
+        &self,
+        profile_id: &str,
+        mode: LaunchMode,
+        session_duration_secs: u64,
+        enabled_mod_ids: &[String],
+    ) -> Result<LkgSnapshot> {
+        let snapshot = LkgSnapshot {
+            id: Uuid::new_v4().to_string(),
+            profile_id: profile_id.to_string(),
+            mode,
+            captured_at: Utc::now().to_rfc3339(),
+            session_duration_secs,
+            enabled_mod_ids: enabled_mod_ids.to_vec(),
+        };
+        let ids_json = serde_json::to_string(&snapshot.enabled_mod_ids)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO lkg_snapshots (id, profile_id, mode, captured_at, session_duration_secs, enabled_mod_ids_json)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            "#,
+            params![
+                snapshot.id,
+                snapshot.profile_id,
+                snapshot.mode.as_str(),
+                snapshot.captured_at,
+                snapshot.session_duration_secs as i64,
+                ids_json,
+            ],
+        )?;
+        Ok(snapshot)
+    }
+
+    pub fn latest_lkg_snapshot(&self, profile_id: &str) -> Result<Option<LkgSnapshot>> {
+        let row: Option<(String, String, String, String, i64, String)> = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, profile_id, mode, captured_at, session_duration_secs, enabled_mod_ids_json
+                FROM lkg_snapshots
+                WHERE profile_id = ?1
+                ORDER BY captured_at DESC
+                LIMIT 1
+                "#,
+                params![profile_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )
+            .optional()?;
+
+        let Some((id, pid, mode_str, captured_at, duration, ids_json)) = row else {
+            return Ok(None);
+        };
+        let mode = match mode_str.as_str() {
+            "official_ea" => LaunchMode::OfficialEa,
+            "offline_ai" => LaunchMode::OfflineAi,
+            "gardengate" => LaunchMode::Gardengate,
+            "cypress" => LaunchMode::Cypress,
+            _ => LaunchMode::OfflineAi,
+        };
+        let enabled_mod_ids: Vec<String> = serde_json::from_str(&ids_json)?;
+        Ok(Some(LkgSnapshot {
+            id,
+            profile_id: pid,
+            mode,
+            captured_at,
+            session_duration_secs: duration as u64,
+            enabled_mod_ids,
+        }))
+    }
+
+    pub fn restore_lkg_snapshot(&self, profile_id: &str) -> Result<Option<LkgSnapshot>> {
+        let Some(snapshot) = self.latest_lkg_snapshot(profile_id)? else {
+            return Ok(None);
+        };
+        self.conn.execute(
+            "UPDATE profile_mods SET enabled = 0 WHERE profile_id = ?1",
+            params![profile_id],
+        )?;
+        for (idx, mod_id) in snapshot.enabled_mod_ids.iter().enumerate() {
+            self.conn.execute(
+                r#"
+                INSERT INTO profile_mods (profile_id, mod_id, enabled, load_order)
+                VALUES (?1, ?2, 1, ?3)
+                ON CONFLICT(profile_id, mod_id) DO UPDATE SET enabled = 1, load_order = excluded.load_order
+                "#,
+                params![profile_id, mod_id, idx as i64],
+            )?;
+        }
+        Ok(Some(snapshot))
+    }
+
+    pub fn get_build_fingerprint(&self, profile_id: &str) -> Result<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT fingerprint FROM build_cache WHERE profile_id = ?1",
+                params![profile_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(CoreError::from)
+    }
+
+    pub fn set_build_fingerprint(&self, profile_id: &str, fingerprint: &str) -> Result<()> {
+        validate_profile_id(profile_id)?;
+        self.conn.execute(
+            r#"
+            INSERT INTO build_cache (profile_id, fingerprint, updated_at)
+            VALUES (?1, ?2, ?3)
+            ON CONFLICT(profile_id) DO UPDATE SET fingerprint = excluded.fingerprint, updated_at = excluded.updated_at
+            "#,
+            params![profile_id, fingerprint, Utc::now().to_rfc3339()],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persists_mods_profiles_and_lkg_rollback() {
+        let store = StateStore::open_in_memory().unwrap();
+        let mod_a = ModRecord {
+            id: "gw1-faster-loading".into(),
+            name: "GW1 Faster Loading Times".into(),
+            version: "1.0".into(),
+            tier: "core".into(),
+            category: "qol".into(),
+            format: "fbmod".into(),
+            fbmod_version: Some(5),
+            source_relpath: "mods/core/GW1_fasterloadingtimes.fbmod".into(),
+            size_bytes: 43541,
+            sha256: "f8d8efcc".into(),
+            download_policy: "auto_on_setup".into(),
+            installed: true,
+            local_import: false,
+            opt_in_mutator: false,
+            description: "Faster loads".into(),
+            guardrails: ModGuardrails::default(),
+            touched_assets: vec!["ui/loading.ebx".into()],
+        };
+        store.upsert_mod(&mod_a).unwrap();
+        store
+            .set_profile_mod_enabled("offline-ai", "gw1-faster-loading", true)
+            .unwrap();
+        store
+            .record_lkg_snapshot(
+                "offline-ai",
+                LaunchMode::OfflineAi,
+                120,
+                &["gw1-faster-loading".into()],
+            )
+            .unwrap();
+
+        store
+            .set_profile_mod_enabled("offline-ai", "gw1-faster-loading", false)
+            .unwrap();
+        let restored = store.restore_lkg_snapshot("offline-ai").unwrap().unwrap();
+        assert_eq!(restored.enabled_mod_ids, vec!["gw1-faster-loading"]);
+        let profile = store.get_profile("offline-ai").unwrap();
+        assert!(profile.mods[0].enabled);
+    }
+}

@@ -1,0 +1,515 @@
+import {
+  applyAppUpdate,
+  checkAppUpdate,
+  createModProfile,
+  downloadManifestAsset,
+  evaluateLaunchGuardrails,
+  exportDiagnosticsArchive,
+  getBootstrapState,
+  getDiagnostics,
+  getLogTail,
+  isTauriRuntime,
+  launchGw1,
+  pickAndImportLocalMod,
+  pickGw1Folder,
+  reorderProfileMods,
+  rollbackAppVersion,
+  rollbackLkgProfile,
+  runPanicVanillaReset,
+  saveAppConfig,
+  setModeAndProfile,
+  toggleProfileMod
+} from "./ipc";
+import type {
+  AppConfig,
+  AppUpdateCheck,
+  BootstrapPayload,
+  DiagnosticsSnapshot,
+  DownloadProgress,
+  FrostyProgressEvent,
+  GuardrailFinding,
+  LaunchMode,
+  LaunchSessionOutcome,
+  LkgSnapshot,
+  ModProfile,
+  ModRecord,
+  NavTab,
+  OsThemePayload,
+  ThemePreference
+} from "./types";
+
+export interface ToastNotice {
+  id: number;
+  kind: "info" | "success" | "warning" | "error";
+  message: string;
+}
+
+class LauncherStore {
+  loading = $state(true);
+  activeTab = $state<NavTab>("play");
+  bootstrap = $state<BootstrapPayload | null>(null);
+  diagnostics = $state<DiagnosticsSnapshot | null>(null);
+  selectedLog = $state<"lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log">("lawnlauncher.log");
+  logContent = $state("");
+
+  // Active operations & dialogs
+  frostyProgress = $state<FrostyProgressEvent | null>(null);
+  launching = $state(false);
+  trayResidentActive = $state(false);
+  lastSessionOutcome = $state<LaunchSessionOutcome | null>(null);
+  activeDownloads = $state<Record<string, DownloadProgress>>({});
+  pendingGuardrails = $state<GuardrailFinding[] | null>(null);
+  pendingMutatorConfirm = $state<ModRecord | null>(null);
+  updateCheck = $state<AppUpdateCheck | null>(null);
+  checkingUpdate = $state(false);
+
+  // First-run Core Pack & 3rd-party tools background banner
+  coreFetchBanner = $state<{
+    visible: boolean;
+    running: boolean;
+    completedCount: number;
+    totalCount: number;
+    currentFile: string;
+    error: string | null;
+  }>({
+    visible: false,
+    running: false,
+    completedCount: 0,
+    totalCount: 4,
+    currentFile: "",
+    error: null
+  });
+
+  toast = $state<ToastNotice | null>(null);
+  private toastCounter = 0;
+
+  isDesktop = $derived(isTauriRuntime());
+
+  config = $derived<AppConfig | null>(this.bootstrap?.config ?? null);
+
+  activeMode = $derived<LaunchMode>(this.bootstrap?.config.active_mode ?? "offline_ai");
+
+  activeProfileId = $derived<string>(
+    this.bootstrap
+      ? this.bootstrap.config.mode_profiles.map[this.bootstrap.config.active_mode] ?? "offline-ai"
+      : "offline-ai"
+  );
+
+  activeProfile = $derived<ModProfile | null>(
+    this.bootstrap?.profiles.find((p) => p.id === this.activeProfileId) ??
+      this.bootstrap?.profiles[0] ??
+      null
+  );
+
+  resolvedDark = $derived<boolean>(
+    !this.bootstrap
+      ? true
+      : this.bootstrap.config.theme === "system"
+        ? this.bootstrap.os_theme.dark
+        : this.bootstrap.config.theme === "dark"
+  );
+
+  enabledModsInActiveProfile = $derived<ModRecord[]>(
+    (() => {
+      if (!this.bootstrap || !this.activeProfile) return [];
+      const enabledIds = new Set(
+        this.activeProfile.mods.filter((e) => e.enabled).map((e) => e.mod_id)
+      );
+      const orderMap = new Map(this.activeProfile.mods.map((e) => [e.mod_id, e.load_order]));
+      return this.bootstrap.mods
+        .filter((m) => enabledIds.has(m.id))
+        .sort((a, b) => (orderMap.get(a.id) ?? 999) - (orderMap.get(b.id) ?? 999));
+    })()
+  );
+
+  async init() {
+    this.loading = true;
+    try {
+      this.bootstrap = await getBootstrapState();
+      this.applyThemeTokens();
+      this.diagnostics = await getDiagnostics();
+      this.logContent = await getLogTail(this.selectedLog);
+
+      if (this.bootstrap.boot_recovery.recovered) {
+        this.notify("warning", this.bootstrap.boot_recovery.summary);
+      }
+
+      // Check whether any auto_on_setup core assets need background verification
+      const missingCore = this.bootstrap.mods.filter(
+        (m) => m.download_policy === "auto_on_setup" && !m.installed
+      );
+      if (missingCore.length > 0 && this.bootstrap.config.auto_fetch_core_assets) {
+        this.runCoreAssetBackgroundFetch(missingCore.map((m) => m.id));
+      }
+    } catch (err) {
+      this.notify("error", `Failed to initialize LawnLauncher: ${String(err)}`);
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  applyThemeTokens(overrideOsTheme?: OsThemePayload) {
+    if (!this.bootstrap) return;
+    if (overrideOsTheme) {
+      this.bootstrap = { ...this.bootstrap, os_theme: overrideOsTheme };
+    }
+    const dark = this.resolvedDark;
+    const root = document.documentElement;
+    root.dataset.theme = dark ? "dark" : "light";
+    root.dataset.tauri = this.isDesktop ? "true" : "false";
+    root.classList.toggle("dark", dark);
+    root.style.setProperty("--os-accent", this.bootstrap.os_theme.accent_hex);
+    root.style.setProperty("--os-accent-light", this.bootstrap.os_theme.accent_light_hex);
+  }
+
+  async setTheme(theme: ThemePreference) {
+    if (!this.bootstrap) return;
+    const updated = await saveAppConfig({ ...this.bootstrap.config, theme });
+    this.bootstrap = { ...this.bootstrap, config: updated };
+    this.applyThemeTokens();
+  }
+
+  setPreviewAccent(accentHex: string, accentLightHex: string) {
+    if (!this.bootstrap) return;
+    this.applyThemeTokens({
+      ...this.bootstrap.os_theme,
+      accent_hex: accentHex,
+      accent_light_hex: accentLightHex
+    });
+  }
+
+  async selectMode(mode: LaunchMode) {
+    if (!this.bootstrap) return;
+    await setModeAndProfile(mode);
+    this.bootstrap = await getBootstrapState();
+  }
+
+  async bindProfileToCurrentMode(profileId: string) {
+    if (!this.bootstrap) return;
+    await setModeAndProfile(this.activeMode, profileId);
+    this.bootstrap = await getBootstrapState();
+    this.notify("info", `Bound profile to ${this.formatMode(this.activeMode)}.`);
+  }
+
+  async updateConfig(patch: Partial<AppConfig>) {
+    if (!this.bootstrap) return;
+    const merged: AppConfig = { ...this.bootstrap.config, ...patch };
+    const saved = await saveAppConfig(merged);
+    this.bootstrap = { ...this.bootstrap, config: saved };
+  }
+
+  async toggleMod(mod: ModRecord, enabled: boolean, confirmedMutator = false) {
+    if (!this.bootstrap || !this.activeProfile) return;
+
+    // Warn before enabling opt-in cheat/save mutators
+    if (enabled && mod.opt_in_mutator && !confirmedMutator) {
+      this.pendingMutatorConfirm = mod;
+      return;
+    }
+
+    // Tier 2 Heavy mods download once when first toggled ON
+    if (enabled && !mod.installed && mod.download_policy === "on_enable") {
+      try {
+        await downloadManifestAsset(mod.id, (prog) => {
+          this.activeDownloads = { ...this.activeDownloads, [prog.asset_id]: prog };
+        });
+        this.bootstrap = await getBootstrapState();
+        const nextDownloads = { ...this.activeDownloads };
+        delete nextDownloads[mod.id];
+        this.activeDownloads = nextDownloads;
+        this.notify("success", `Downloaded and verified ${mod.name}.`);
+      } catch (err) {
+        this.notify("error", `Download failed for ${mod.name}: ${String(err)}`);
+        return;
+      }
+    }
+
+    const updatedProfile = await toggleProfileMod(this.activeProfile.id, mod.id, enabled);
+    this.replaceProfile(updatedProfile);
+  }
+
+  async moveModOrder(modId: string, direction: -1 | 1) {
+    if (!this.activeProfile) return;
+    const ordered = [...this.activeProfile.mods]
+      .sort((a, b) => a.load_order - b.load_order)
+      .map((m) => m.mod_id);
+    const idx = ordered.indexOf(modId);
+    if (idx < 0) return;
+    const target = idx + direction;
+    if (target < 0 || target >= ordered.length) return;
+    [ordered[idx], ordered[target]] = [ordered[target], ordered[idx]];
+    const updated = await reorderProfileMods(this.activeProfile.id, ordered);
+    this.replaceProfile(updated);
+  }
+
+  async addProfile(name: string, description: string) {
+    if (!this.bootstrap || !name.trim()) return;
+    const id = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const profileId = id || `profile-${Date.now()}`;
+    await createModProfile(profileId, name.trim(), description.trim());
+    await setModeAndProfile(this.activeMode, profileId);
+    this.bootstrap = await getBootstrapState();
+    this.notify("success", `Created profile "${name.trim()}".`);
+  }
+
+  async importLocalMod(file?: File) {
+    try {
+      const imported = await pickAndImportLocalMod(file);
+      if (imported.length === 0) return;
+      this.bootstrap = await getBootstrapState();
+      if (this.activeProfile) {
+        for (const m of imported) {
+          const updated = await toggleProfileMod(this.activeProfile.id, m.id, true);
+          this.replaceProfile(updated);
+        }
+      }
+      this.notify(
+        "success",
+        `Imported ${imported.map((m) => m.name).join(", ")} into mods/local/.`
+      );
+    } catch (err) {
+      this.notify("error", String(err));
+    }
+  }
+
+  async requestLaunch() {
+    if (!this.bootstrap || !this.activeProfile || this.launching) return;
+    const skipModGuardrails =
+      this.activeMode === "official_ea" && !this.bootstrap.config.official_ea_modded;
+    if (!skipModGuardrails) {
+      const findings = await evaluateLaunchGuardrails(this.activeMode, this.activeProfile.id);
+      if (findings.length > 0) {
+        this.pendingGuardrails = findings;
+        return;
+      }
+    }
+    await this.executeLaunch([]);
+  }
+
+  async confirmLaunchResolveAuto() {
+    if (!this.pendingGuardrails) return;
+    const toDisable = Array.from(
+      new Set(this.pendingGuardrails.flatMap((f) => f.suggested_disable_ids))
+    );
+    this.pendingGuardrails = null;
+    await this.executeLaunch(toDisable);
+  }
+
+  async confirmLaunchAnyway() {
+    this.pendingGuardrails = null;
+    await this.executeLaunch([]);
+  }
+
+  cancelGuardrailModal() {
+    this.pendingGuardrails = null;
+  }
+
+  private async executeLaunch(disableModIds: string[]) {
+    if (!this.bootstrap || !this.activeProfile) return;
+    this.launching = true;
+    this.frostyProgress = {
+      event: "progress",
+      stage: "prepare",
+      percent: 5,
+      message: "Preparing launch environment and verifying assets..."
+    };
+
+    try {
+      const outcome = await launchGw1(this.activeProfile.id, disableModIds, (ev) => {
+        this.frostyProgress = ev;
+      });
+      this.lastSessionOutcome = outcome;
+
+      if (this.bootstrap.config.tray_memory_drop && !this.isDesktop) {
+        this.trayResidentActive = true;
+      }
+
+      this.bootstrap = await getBootstrapState();
+      this.diagnostics = await getDiagnostics();
+      this.logContent = await getLogTail(this.selectedLog);
+
+      this.notify(
+        "success",
+        outcome.qualified_for_lkg
+          ? `GW1 exited cleanly (${outcome.duration_secs}s). Recorded Last-Known-Good profile snapshot.`
+          : `GW1 launch sequence completed (${this.formatMode(this.activeMode)}).`
+      );
+    } catch (err) {
+      this.notify("error", `Launch failed: ${String(err)}`);
+    } finally {
+      this.launching = false;
+      setTimeout(() => {
+        if (!this.launching) this.frostyProgress = null;
+      }, 2400);
+    }
+  }
+
+  restoreFromSimulatedTray() {
+    this.trayResidentActive = false;
+  }
+
+  async runCoreAssetBackgroundFetch(assetIds: string[]) {
+    this.coreFetchBanner = {
+      visible: true,
+      running: true,
+      completedCount: 0,
+      totalCount: assetIds.length,
+      currentFile: "",
+      error: null
+    };
+    let done = 0;
+    for (const id of assetIds) {
+      try {
+        await downloadManifestAsset(id, (p) => {
+          this.coreFetchBanner = {
+            ...this.coreFetchBanner,
+            currentFile: p.filename
+          };
+        });
+        done += 1;
+        this.coreFetchBanner = { ...this.coreFetchBanner, completedCount: done };
+      } catch (err) {
+        this.coreFetchBanner = {
+          ...this.coreFetchBanner,
+          running: false,
+          error: String(err)
+        };
+        return;
+      }
+    }
+    this.coreFetchBanner = { ...this.coreFetchBanner, running: false, visible: false };
+    this.bootstrap = await getBootstrapState();
+    this.notify("success", "Core Pack and third-party DLL tools verified.");
+  }
+
+  async refreshDiagnostics() {
+    this.diagnostics = await getDiagnostics();
+    this.logContent = await getLogTail(this.selectedLog);
+    this.notify("info", "Health checks refreshed.");
+  }
+
+  async switchLog(logName: "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log") {
+    this.selectedLog = logName;
+    this.logContent = await getLogTail(logName);
+  }
+
+  async exportDiagnostics() {
+    try {
+      const path = await exportDiagnosticsArchive();
+      if (path) {
+        this.notify("success", `Exported redacted diagnostics to ${path}.`);
+      }
+    } catch (err) {
+      this.notify("error", `Export failed: ${String(err)}`);
+    }
+  }
+
+  async rollbackLkg() {
+    if (!this.activeProfile) return;
+    const restored: LkgSnapshot | null = await rollbackLkgProfile(this.activeProfile.id);
+    if (!restored) {
+      this.notify("warning", "No Last-Known-Good snapshot exists for this profile yet.");
+      return;
+    }
+    this.bootstrap = await getBootstrapState();
+    this.notify(
+      "success",
+      `Restored "${this.activeProfile.name}" to LKG snapshot (${restored.enabled_mod_ids.length} mod(s)).`
+    );
+  }
+
+  async panicReset() {
+    const report = await runPanicVanillaReset();
+    this.diagnostics = await getDiagnostics();
+    this.logContent = await getLogTail(this.selectedLog);
+    this.notify("success", report.summary);
+  }
+
+  async pickGameDirectory() {
+    const picked = await pickGw1Folder();
+    if (!picked || !this.bootstrap) return;
+    await this.updateConfig({ gw1_install_dir: picked });
+    this.diagnostics = await getDiagnostics();
+    this.notify("success", `Updated GW1 install path to ${picked}.`);
+  }
+
+  async runUpdateCheck() {
+    this.checkingUpdate = true;
+    try {
+      this.updateCheck = await checkAppUpdate();
+      if (this.updateCheck.update_available) {
+        this.notify("info", `App update ${this.updateCheck.latest_version} available.`);
+      } else {
+        this.notify("success", "LawnLauncher is up to date.");
+      }
+    } catch (err) {
+      this.notify("error", `Update check failed: ${String(err)}`);
+    } finally {
+      this.checkingUpdate = false;
+    }
+  }
+
+  async applyUpdate() {
+    try {
+      const nextVer = await applyAppUpdate(
+        this.updateCheck?.zip_url,
+        this.updateCheck?.sha256sums_url
+      );
+      this.bootstrap = await getBootstrapState();
+      this.updateCheck = await checkAppUpdate();
+      this.notify(
+        "success",
+        `Updated App-Owned binaries to ${nextVer} (*.bak rollback saved; data/ and mods/ preserved).`
+      );
+    } catch (err) {
+      this.notify("error", `Update failed: ${String(err)}`);
+    }
+  }
+
+  async rollbackApp() {
+    try {
+      const files = await rollbackAppVersion();
+      this.bootstrap = await getBootstrapState();
+      this.updateCheck = await checkAppUpdate();
+      this.notify("success", `Rolled back ${files.length} App-Owned file(s) from *.bak backups.`);
+    } catch (err) {
+      this.notify("error", String(err));
+    }
+  }
+
+  formatMode(mode: LaunchMode): string {
+    switch (mode) {
+      case "official_ea":
+        return "Official EA";
+      case "offline_ai":
+        return "Offline AI";
+      case "gardengate":
+        return "GardenGate";
+      case "cypress":
+        return "Cypress";
+    }
+  }
+
+  notify(kind: ToastNotice["kind"], message: string) {
+    const id = ++this.toastCounter;
+    this.toast = { id, kind, message };
+    setTimeout(() => {
+      if (this.toast?.id === id) {
+        this.toast = null;
+      }
+    }, 4800);
+  }
+
+  private replaceProfile(updated: ModProfile) {
+    if (!this.bootstrap) return;
+    this.bootstrap = {
+      ...this.bootstrap,
+      profiles: this.bootstrap.profiles.map((p) => (p.id === updated.id ? updated : p))
+    };
+  }
+}
+
+export const launcher = new LauncherStore();

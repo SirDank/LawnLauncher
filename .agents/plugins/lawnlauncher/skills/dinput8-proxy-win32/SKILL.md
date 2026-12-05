@@ -15,7 +15,7 @@ description: >-
    - Spawn `PVZ.Main_Win64_Retail.exe` directly with `-dataPath` and process-local `GAME_DATA_DIR`.
    - For `Offline AI`, default to `-level Levels/Level_FE_Hub/Level_FE_Hub -Game.DefaultLayerInclusion GameMode` plus verified presets extracted from `natv1337/PvZ-GW-Map-Loader`, and show the `INSERT` / Garden Ops lobby tip.
 3. **Proxy Chain-Loader (`crates/gw1-dinput8-proxy`)**:
-   - Forward `DirectInput8Create` cleanly to `%SystemRoot%\System32\dinput8.dll`.
-   - Read `<GameDir>\launch_manifest.json`, verify per-DLL SHA-256 digests before `LoadLibraryW`, enforce `GardenGate` XOR `Cypress` mutual exclusion, load companions (`PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`) with configured timing, and write diagnostics to `<AppRoot>\data\logs\dinput8-proxy.log`.
+   - Export all 6 symbols in `dinput8.def` (`DirectInput8Create`, `DllCanUnloadNow`, `DllGetClassObject`, `DllRegisterServer`, `DllUnregisterServer`, `GetdfDIJoystick`) and forward them lazily to `%SystemRoot%\System32\dinput8.dll` OUTSIDE `DllMain` (never call `LoadLibraryW` or file I/O under the Win32 loader lock).
+   - Read `<GameDir>\launch_manifest.json`, verify manifest-pinned per-DLL SHA-256 digests before `LoadLibraryW`, enforce `GardenGate` XOR `Cypress` mutual exclusion, load companions (`PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`) with configured timing, and write diagnostics to `<AppRoot>\data\logs\dinput8-proxy.log`.
 4. **Verify**:
    - Run unit/integration tests validating mutual-exclusion rejection, SHA-256 mismatch rejection, and `session_guard.json` crash recovery.

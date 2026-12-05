@@ -1,0 +1,77 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --radius-control: 4px;
+  --radius-overlay: 8px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-base: #f3f3f3;
+  --bg-panel: #f9f9f9;
+  --bg-card: #ffffff;
+  --bg-control: #ffffff;
+  --fg-primary: rgb(0 0 0 / 89.41%);
+  --fg-secondary: rgb(0 0 0 / 61.96%);
+  --border-control: rgb(0 0 0 / 8%);
+  --hover-subtle: rgb(0 0 0 / 4%);
+  --status-nominal: #107c10;
+  --status-warning: #9d5d00;
+  --status-critical: #c42b1c;
+  --accent: var(--os-accent, #0078d4);
+  --accent-fg: #ffffff;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-base: #202020;
+  --bg-panel: #282828;
+  --bg-card: #2c2c2c;
+  --bg-control: rgb(255 255 255 / 6%);
+  --fg-primary: #ffffff;
+  --fg-secondary: rgb(255 255 255 / 78.6%);
+  --border-control: rgb(255 255 255 / 8%);
+  --hover-subtle: rgb(255 255 255 / 6%);
+  --status-nominal: #6ccb5f;
+  --status-warning: #fce100;
+  --status-critical: #ff99a4;
+  --accent: var(--os-accent-light, #60cdff);
+  --accent-fg: #0b0b0b;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-base);
+  color: var(--fg-primary);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+:root[data-tauri="true"],
+:root[data-tauri="true"] body,
+:root[data-tauri="true"] #app {
+  background-color: transparent;
+}
+
+input,
+textarea,
+pre,
+code {
+  user-select: text;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

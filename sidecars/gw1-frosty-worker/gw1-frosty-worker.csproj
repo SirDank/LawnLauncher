@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Target stock Windows 10/11 .NET Framework 4.8 exclusively (zero runtime downloads) -->
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>gw1-frosty-worker</AssemblyName>
+    <RootNamespace>LawnLauncher.FrostyWorker</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Version>0.1.0</Version>
+    <Copyright>Copyright (C) 2026 SirDank and LawnLauncher contributors; integrates FrostyToolsuite (CadeEvs / GalaxyEham / Twig6943) under GPL-3.0</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Web.Extensions" />
+  </ItemGroup>
+
+  <!-- Optional local FrostyToolsuiteGW1Linux assemblies placed in lib/ are automatically copied alongside the worker -->
+  <ItemGroup Condition="Exists('lib/FrostyCore.dll')">
+    <Content Include="lib\*.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="lib\Profiles\**\*.*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

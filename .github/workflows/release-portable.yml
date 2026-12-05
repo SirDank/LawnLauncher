@@ -1,0 +1,46 @@
+name: Portable Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package-portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Frontend Dependencies
+        shell: pwsh
+        run: if (Test-Path package-lock.json) { npm ci } else { npm install }
+      - name: Build Portable App, Rust dinput8 Proxy & .NET 4.8 Frosty Worker
+        run: cargo xtask package-portable --tag ${{ github.ref_name }}
+      - name: Enforce Zero Installers & Verify SHA256SUMS
+        shell: pwsh
+        run: |
+          if (Get-ChildItem dist -Include *.msi,*-setup.exe -Recurse) {
+            throw "Forbidden installer artifact detected in dist/!"
+          }
+          if (-not (Test-Path dist\SHA256SUMS.txt)) {
+            Get-FileHash dist\*.zip -Algorithm SHA256 |
+              ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+              Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
+          }
+      - name: Upload Unsigned Release Artifact (SignPath Handoff)
+        uses: actions/upload-artifact@v4
+        with:
+          name: lawnlauncher-unsigned-${{ github.ref_name }}
+          path: |
+            dist/lawnlauncher-${{ github.ref_name }}-win64-portable.zip
+            dist/SHA256SUMS.txt

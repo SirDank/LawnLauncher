@@ -12,9 +12,10 @@ description: >-
    - Extract metadata, embedded icon, and touched EBX/Res/Chunk asset manifests for zero-.NET UI display and static overlap warnings.
 2. **Headless `.NET 4.8` Worker (`sidecars/gw1-frosty-worker`)**:
    - Target `net48` strictly (pre-installed on Win 10/11); embed the writable community GW1 profile (`Twig6943/FrostyToolsuiteGW1Linux` / `crzyecks` lineage) and emit NDJSON progress lines on stdout.
-3. **Unprivileged NTFS Junctions & Cache (`crates/gw1-frosty-bridge`)**:
-   - Compile ModData to `<GameDir>\ModData\<Profile>`.
-   - Mirror untouched base `Data\` directories using unprivileged **NTFS Directory Junctions** (never `CreateSymbolicLink`).
+3. **Safe Unprivileged NTFS Junctions & Cache (`crates/gw1-frosty-bridge`)**:
+   - Compile ModData to `<GameDir>\ModData\<Profile>` keeping `Data\` and `Patch\` as real directories (NEVER junction top-level `Data\` directly to `<GameDir>\Data`, which would corrupt stock catalogs).
+   - Hardlink untouched immutable archive blobs (`.cas`/`.sb`) and junction only read-only leaf subdirectories containing no `.toc`/`.cat`/`.mft` catalogs (never `CreateSymbolicLink`).
+   - Always unlink nested junctions via `remove_junction_safe` before deleting `ModData\`.
    - Hash `(ordered_mod_sha256s, gw1_patch_fingerprint, worker_version)` to skip redundant builds.
 4. **Verify**:
    - Run `cargo nextest run -p gw1-fbmod -p gw1-frosty-bridge` using synthetic `.fbmod` v4/v5 and directory fixtures (never require copyrighted GW1 files in CI).
