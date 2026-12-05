@@ -6,7 +6,7 @@ use crate::cache::{
     compute_build_fingerprint, fingerprint_gw1_patch, BuildFingerprintInput,
     WORKER_PROTOCOL_VERSION,
 };
-use crate::junction::prepare_safe_moddata_tree;
+use crate::junction::{prepare_safe_moddata_tree, remove_junction_safe};
 use crate::{FrostyBridgeError, Result};
 use gw1_core::paths::validate_profile_id;
 use serde::{Deserialize, Serialize};
@@ -126,39 +126,55 @@ where
         ));
     }
 
-    on_progress(FrostyProgressEvent {
-        event: "progress".into(),
-        stage: "junctions".into(),
-        percent: 10,
-        message: "Preparing isolated ModData tree with unprivileged NTFS junctions...".into(),
-        ok: None,
-        error: None,
-        worker_version: Some(WORKER_PROTOCOL_VERSION.into()),
-        frosty_assemblies_present: None,
-    });
+    let has_frosty_sdk = worker_exe
+        .parent()
+        .map(|d| d.join("FrostyCore.dll").is_file() && d.join("FrostySdk.dll").is_file())
+        .unwrap_or(false);
+    let patch_data_dir = moddata_dir.join("Update").join("Patch").join("Data");
 
-    prepare_safe_moddata_tree(game_dir, &moddata_dir)?;
+    if ordered_mod_paths.is_empty() || !has_frosty_sdk {
+        on_progress(FrostyProgressEvent {
+            event: "progress".into(),
+            stage: "junctions".into(),
+            percent: 10,
+            message: "Preparing isolated ModData tree with unprivileged NTFS junctions...".into(),
+            ok: None,
+            error: None,
+            worker_version: Some(WORKER_PROTOCOL_VERSION.into()),
+            frosty_assemblies_present: None,
+        });
 
-    let mods_json_path = moddata_dir.join(".lawnlauncher_mods.json");
+        prepare_safe_moddata_tree(game_dir, &moddata_dir)?;
+    } else if moddata_dir.is_dir() && !patch_data_dir.join("mods.json").is_file() {
+        remove_junction_safe(&moddata_dir)?;
+    }
+
+    let moddata_root = game_dir.join("ModData");
+    std::fs::create_dir_all(&moddata_root)?;
+    let mods_json_path = moddata_root.join(format!(".lawnlauncher_{profile_id}_mods.json"));
     let raw_paths: Vec<String> = ordered_mod_paths
         .iter()
         .map(|(p, _)| p.to_string_lossy().into_owned())
         .collect();
     std::fs::write(&mods_json_path, serde_json::to_string_pretty(&raw_paths)?)?;
 
-    let mut child = new_hidden_command(worker_exe)
-        .arg("--compile")
-        .arg("--game-dir")
-        .arg(game_dir)
-        .arg("--profile")
-        .arg(profile_id)
-        .arg("--out-dir")
-        .arg(&moddata_dir)
-        .arg("--mods-json")
-        .arg(&mods_json_path)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let mut cmd = new_hidden_command(worker_exe);
+    cmd.arg("--compile");
+    cmd.arg("--game-dir").arg(game_dir);
+    cmd.arg("--profile").arg(profile_id);
+    cmd.arg("--out-dir").arg(&moddata_dir);
+    cmd.arg("--mods-json").arg(&mods_json_path);
+
+    if let Some(app_root) = worker_exe.parent().and_then(|d| d.parent()) {
+        let data_dir = app_root.join("data");
+        if data_dir.is_dir() {
+            cmd.arg("--cache-dir").arg(data_dir.join("frosty-cache"));
+        }
+    }
+
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
 
     // Drain stderr concurrently so large .NET stack traces can never deadlock the pipe.
     let stderr_task = child.stderr.take().map(|stderr| {

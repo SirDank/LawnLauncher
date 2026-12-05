@@ -23,9 +23,15 @@
   <!-- Optional local FrostyToolsuiteGW1Linux assemblies placed in lib/ are automatically copied alongside the worker -->
   <ItemGroup Condition="Exists('lib/FrostyCore.dll')">
     <Content Include="lib\*.dll">
+      <Link>%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="lib\Profiles\**\*.*">
+      <Link>Profiles\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="lib\ThirdParty\**\*.*">
+      <Link>ThirdParty\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

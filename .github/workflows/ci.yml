@@ -100,11 +100,15 @@ jobs:
           # WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS when elevated (runneradmin / wry#1782);
           # running WDIO at Medium integrity lets tauri-driver + msedgedriver attach cleanly.
           & $gsudo --integrity Medium "$PWD\target\debug\xtask.exe" verify-portable-isolation --skip-package
+      - name: Stage Clean Unpacked CI Artifact (Single ZIP on Download)
+        shell: pwsh
+        run: |
+          $ciDir = 'dist\ci-artifact'
+          if (Test-Path $ciDir) { Remove-Item -Recurse -Force $ciDir }
+          Expand-Archive -LiteralPath 'dist\lawnlauncher-smoke-win64-portable.zip' -DestinationPath $ciDir -Force
       - name: Upload Portable CI Build Artifact
         uses: actions/upload-artifact@v4
         with:
           name: lawnlauncher-ci-win64-portable-${{ github.run_number }}
-          path: |
-            dist/lawnlauncher-smoke-win64-portable.zip
-            dist/SHA256SUMS.txt
+          path: dist/ci-artifact
           retention-days: 14

@@ -2,17 +2,17 @@
 
 LawnLauncher is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**. See [`LICENSE`](LICENSE) for full license terms.
 
-LawnLauncher ships zero third-party game-hooking DLLs, Frosty SDK assemblies, or `.fbmod` mod binaries inside this Git repository or inside its signed portable application release ZIP. Curated tools and mods are fetched separately via `mods-manifest.json` with SHA-256 verification and explicit redistribution metadata.
+LawnLauncher ships zero third-party game-hooking DLLs (`GardenGate`, `Cypress`, `Map-Loader`, `CameraTools`) or `.fbmod` mod binaries inside this Git repository or inside its portable release ZIP; those curated add-ons and mods are fetched separately via `mods-manifest.json` with SHA-256 verification. Headless `.NET Framework 4.8` Frosty engine assemblies from `Twig6943/FrostyToolsuiteGW1Linux` (`GPL-3.0`) are staged in `sidecars/gw1-frosty-worker/lib/` and bundled into `tools/` so `.fbmod` compilation works out of the box.
 
 ## Upstream Projects & License Boundaries
 
-1. **FrostyToolsuite & Writable GW1 SDK Profile (Gate B-1 / V-01)**
-   - Upstream authors: CadeEvs, GalaxyEham, Twig6943, and FrostyToolsuite contributors.
-   - License finding: Upstream `CadeEvs/FrostyToolsuite` carries **Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (`CC BY-NC-ND 4.0`)** — it is **not** GPL-3.0 or OSI-approved. Community writable GW1 profile packages carry unverified provenance/licensing.
+1. **FrostyToolsuite & Writable GW1 SDK Profile (`Twig6943/FrostyToolsuiteGW1Linux`)**
+   - Upstream authors: CadeEvs, GalaxyEham, Twig6943, crzyecks lineage, and FrostyToolsuite contributors.
+   - Upstream repository & license: `Twig6943/FrostyToolsuiteGW1Linux` (`1.0.6.3_mod` / release `1.0`, `https://github.com/Twig6943/FrostyToolsuiteGW1Linux`), carrying **GNU General Public License v3.0 (`GPL-3.0`)** notices in its repository alongside upstream `CadeEvs/FrostyToolsuite` (`CC BY-NC-ND 4.0`) heritage.
    - Clean-room & packaging boundary:
      - `crates/gw1-fbmod` is implemented clean-room from observed `.fbmod` v4/v5 binary fixtures without copying FrostyToolsuite source code.
-     - `sidecars/gw1-frosty-worker` is an independent, clean-room C# `.NET Framework 4.8` CLI wrapper that discovers and invokes Frosty SDK assemblies (`FrostyCore.dll`, `FrostySdk.dll`, `Profiles/`) purely via .NET reflection at runtime. No FrostyToolsuite source code or binary is committed to Git or bundled inside the signed LawnLauncher portable ZIP (preserving SignPath Foundation OSS eligibility).
-     - `frosty-gw1-sdk.zip` remains `pending_permission` / `pending_staging` in `mods-manifest.json` until rights-holder permission or a compliant distribution arrangement is recorded.
+     - `sidecars/gw1-frosty-worker` is an independent C# `.NET Framework 4.8` CLI wrapper that invokes the staged headless Frosty runtime assemblies (`FrostyCore.dll`, `FrostySdk.dll`, `FrostyModSupport.dll`, `FrostyHash.dll`, `FrostyControls.dll`, `Profiles/PVZ1SDK.dll`, and `ThirdParty/*.dll`) staged under `sidecars/gw1-frosty-worker/lib/` and copied to `tools/` by `cargo xtask package-portable`.
+     - `frosty-gw1-sdk.zip` remains listed in `mods-manifest.json` (`pending_staging`) while bundled runtime DLLs satisfy `tools/FrostyCore.dll` locally out of the box.
 
 2. **GardenGate (`nocss42/GardenGate`) (Gate B-4 / V-04)**
    - Upstream license: **GNU General Public License v3.0 (`GPL-3.0`)**.

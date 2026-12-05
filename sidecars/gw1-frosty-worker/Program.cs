@@ -36,17 +36,34 @@ namespace LawnLauncher.FrostyWorker
                 var gameDir = GetArg(args, "--game-dir") ?? "";
                 var profile = GetArg(args, "--profile") ?? "Default";
                 var outDir = GetArg(args, "--out-dir") ?? "";
+                var cacheDir = GetArg(args, "--cache-dir") ?? "";
                 var modsJsonPath = GetArg(args, "--mods-json");
 
                 var modPaths = new List<string>();
                 if (!string.IsNullOrEmpty(modsJsonPath) && File.Exists(modsJsonPath))
                 {
-                    var serializer = new JavaScriptSerializer();
-                    var raw = File.ReadAllText(modsJsonPath);
-                    var parsed = serializer.Deserialize<List<string>>(raw);
-                    if (parsed != null)
+                    try
                     {
-                        modPaths.AddRange(parsed);
+                        var serializer = new JavaScriptSerializer();
+                        var raw = File.ReadAllText(modsJsonPath);
+                        var parsed = serializer.Deserialize<List<string>>(raw);
+                        if (parsed != null)
+                        {
+                            modPaths.AddRange(parsed);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        NdjsonProtocol.Emit(new NdjsonEvent
+                        {
+                            EventType = "error",
+                            Stage = "args",
+                            Percent = 100,
+                            Ok = false,
+                            Message = $"Invalid --mods-json payload: {ex.Message}",
+                            Error = ex.Message
+                        });
+                        return 2;
                     }
                 }
 
@@ -55,6 +72,7 @@ namespace LawnLauncher.FrostyWorker
                     GameDir = gameDir,
                     ProfileName = profile,
                     OutputDir = outDir,
+                    CacheDir = cacheDir,
                     ModPaths = modPaths
                 });
             }
@@ -65,7 +83,7 @@ namespace LawnLauncher.FrostyWorker
                 Stage = "args",
                 Percent = 100,
                 Ok = false,
-                Message = "Usage: gw1-frosty-worker.exe --self-test | --compile --game-dir <dir> --profile <name> --mods-json <file> [--out-dir <dir>]",
+                Message = "Usage: gw1-frosty-worker.exe --self-test | --compile --game-dir <dir> --profile <name> --mods-json <file> [--out-dir <dir>] [--cache-dir <dir>]",
                 Error = "invalid_arguments"
             });
             return 2;

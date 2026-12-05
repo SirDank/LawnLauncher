@@ -25,6 +25,7 @@ namespace LawnLauncher.FrostyWorker
     public static class NdjsonProtocol
     {
         public const string WorkerVersion = "0.1.0-net48";
+        private static readonly object EmitLock = new object();
 
         public static void Emit(NdjsonEvent ev)
         {
@@ -52,8 +53,11 @@ namespace LawnLauncher.FrostyWorker
                   .Append(ev.FrostyAssembliesPresent.Value ? "true" : "false");
             }
             sb.Append('}');
-            Console.Out.WriteLine(sb.ToString());
-            Console.Out.Flush();
+            lock (EmitLock)
+            {
+                Console.Out.WriteLine(sb.ToString());
+                Console.Out.Flush();
+            }
         }
 
         private static string Escape(string input)

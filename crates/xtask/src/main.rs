@@ -263,7 +263,7 @@ fn package_portable(root: &Path, tag: &str) -> Result<()> {
         stage_dir.join("tools").join("gw1-frosty-worker.exe"),
     )?;
 
-    // Copy optional locally staged Frosty SDK runtime DLLs & Profiles/ into tools/
+    // Copy optional locally staged Frosty SDK runtime DLLs, Profiles/, and ThirdParty/ into tools/
     let worker_lib = root.join("sidecars").join("gw1-frosty-worker").join("lib");
     if worker_lib.is_dir() {
         for entry in fs::read_dir(&worker_lib)? {
@@ -280,6 +280,8 @@ fn package_portable(root: &Path, tag: &str) -> Result<()> {
                 fs::copy(&path, stage_dir.join("tools").join(&name))?;
             } else if path.is_dir() && name.to_string_lossy().eq_ignore_ascii_case("Profiles") {
                 copy_dir_recursive(&path, &stage_dir.join("tools").join("Profiles"))?;
+            } else if path.is_dir() && name.to_string_lossy().eq_ignore_ascii_case("ThirdParty") {
+                copy_dir_recursive(&path, &stage_dir.join("tools").join("ThirdParty"))?;
             }
         }
     }

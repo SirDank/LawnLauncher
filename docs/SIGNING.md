@@ -9,7 +9,7 @@ To stay eligible for **SignPath Foundation** open-source code signing and preven
   - `lawnlauncher.exe`
   - `tools/dinput8.dll`
   - `tools/gw1-frosty-worker.exe`
-- Third-party DLLs (`GardenGate_GW1.dll`, `Cypress_GW1.dll`, `PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`, Frosty SDK assemblies) and `.fbmod` mods stay outside the signed release ZIP in `mod-assets` (`cargo xtask package-portable` actively blocks staging them).
+- Third-party game-hooking DLLs (`GardenGate_GW1.dll`, `Cypress_GW1.dll`, `PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`) and `.fbmod` mods stay outside the release ZIP (`cargo xtask package-portable` actively blocks staging them). Unsigned portable releases bundle the headless `FrostyToolsuiteGW1Linux` runtime assemblies staged in `sidecars/gw1-frosty-worker/lib/` into `tools/` for out-of-the-box `.fbmod` support; for any future **SignPath Foundation** application/pipeline, exclude `sidecars/gw1-frosty-worker/lib/` during the signed build or apply an explicit upstream-provenance review first.
 - Repository prerequisites for SignPath Foundation:
   - Public `GPL-3.0-only` repository ([LICENSE](../LICENSE), [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md), [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md))
   - Reproducible release artifacts uploaded via `actions/upload-artifact` from protected GitHub Actions workflows
