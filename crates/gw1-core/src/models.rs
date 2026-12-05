@@ -81,6 +81,8 @@ pub struct ModRecord {
     pub local_import: bool,
     pub opt_in_mutator: bool,
     pub description: String,
+    #[serde(default)]
+    pub external_url: Option<String>,
     pub guardrails: ModGuardrails,
     #[serde(default)]
     pub touched_assets: Vec<String>,

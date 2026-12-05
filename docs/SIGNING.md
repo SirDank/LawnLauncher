@@ -4,12 +4,12 @@ Portable release builds currently ship **unsigned** via [.github/workflows/relea
 
 ## 1. Signed App Scope (`SignPath` Boundary)
 
-To stay eligible for **SignPath Foundation** open-source code signing and prevent accidental signing of third-party binaries:
-- Only **first-party LawnLauncher binaries** inside the portable ZIP (`< 50 MiB` cap enforced by `crates/xtask`) are signed:
+LawnLauncher supports two portable packaging profiles via `crates/xtask`:
+- **Default All-in-One Portable ZIP (`cargo xtask package-portable`, `<= 150 MiB` cap)**: Bundles first-party binaries (`lawnlauncher.exe`, `tools/dinput8.dll`, `tools/gw1-frosty-worker.exe`), headless Frosty runtime assemblies (`sidecars/gw1-frosty-worker/lib/`), all 4 third-party tool DLLs staged in `sidecars/tools/`, and small `< 100 MiB` Core `.fbmod` mods staged in `assets/mods/core/` into a single ready-to-play portable archive. Heavy `>= 100 MiB` `.fbmod` files are actively rejected by `xtask`.
+- **First-Party-Only SignPath ZIP (`cargo xtask package-portable --first-party-only`, `<= 50 MiB` cap)**: Excludes `sidecars/gw1-frosty-worker/lib/`, `sidecars/tools/`, and `assets/mods/core/` so **only first-party LawnLauncher binaries** are included for **SignPath Foundation** open-source code signing:
   - `lawnlauncher.exe`
   - `tools/dinput8.dll`
   - `tools/gw1-frosty-worker.exe`
-- Third-party game-hooking DLLs (`GardenGate_GW1.dll`, `Cypress_GW1.dll`, `PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`) and `.fbmod` mods stay outside the release ZIP (`cargo xtask package-portable` actively blocks staging them). Unsigned portable releases bundle the headless `FrostyToolsuiteGW1Linux` runtime assemblies staged in `sidecars/gw1-frosty-worker/lib/` into `tools/` for out-of-the-box `.fbmod` support; for any future **SignPath Foundation** application/pipeline, exclude `sidecars/gw1-frosty-worker/lib/` during the signed build or apply an explicit upstream-provenance review first.
 - Repository prerequisites for SignPath Foundation:
   - Public `GPL-3.0-only` repository ([LICENSE](../LICENSE), [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md), [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md))
   - Reproducible release artifacts uploaded via `actions/upload-artifact` from protected GitHub Actions workflows

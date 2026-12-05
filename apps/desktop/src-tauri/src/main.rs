@@ -16,9 +16,9 @@ use commands::{
     apply_app_update, check_app_update, create_mod_profile, dismiss_last_session_outcome,
     download_manifest_asset, evaluate_launch_guardrails, export_diagnostics_archive,
     get_bootstrap_state, get_diagnostics, get_log_tail, import_local_mod_file, init_shared_state,
-    launch_gw1, reorder_profile_mods, restart_ea_background_service_uac, rollback_app_version,
-    rollback_lkg_profile, run_panic_vanilla_reset, save_app_config, set_mode_and_profile,
-    toggle_profile_mod,
+    launch_gw1, open_external_url, reorder_profile_mods, restart_ea_background_service_uac,
+    rollback_app_version, rollback_lkg_profile, run_panic_vanilla_reset, save_app_config,
+    scan_downloads_for_mods, set_mode_and_profile, toggle_profile_mod,
 };
 use gw1_core::paths::PortablePaths;
 use tauri::Manager;
@@ -62,6 +62,8 @@ fn main() {
             reorder_profile_mods,
             create_mod_profile,
             import_local_mod_file,
+            scan_downloads_for_mods,
+            open_external_url,
             download_manifest_asset,
             evaluate_launch_guardrails,
             launch_gw1,

@@ -3,16 +3,22 @@
     AlertTriangle,
     ArrowDown,
     ArrowUp,
+    CheckCircle2,
     Download,
+    ExternalLink,
     FolderPlus,
+    FolderSearch,
     Plus,
     Search,
     Upload
   } from "lucide-svelte";
+  import { subscribeDragDrop } from "../lib/ipc";
   import {
     filterAndSortMods,
     formatCategoryLabel,
     formatShortSha,
+    getExternalSourceLabel,
+    isExternalHeavyMod,
     type ModFilterTab
   } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
@@ -25,12 +31,13 @@
   let newProfileDesc = $state("");
   let profileError = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
+  let dragHover = $state(false);
 
   const FILTER_TABS: { id: ModFilterTab; label: string }[] = [
     { id: "all", label: "All" },
     { id: "enabled", label: "Enabled" },
     { id: "core", label: "Core Pack" },
-    { id: "heavy", label: "Heavy On-Demand" },
+    { id: "heavy", label: "Heavy (> 100 MB)" },
     { id: "local", label: "Local Imports" }
   ];
 
@@ -39,6 +46,31 @@
       ? filterAndSortMods(launcher.bootstrap.mods, launcher.activeProfile, filterTab, searchQuery)
       : []
   );
+
+  $effect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+    subscribeDragDrop({
+      onHover: (hovering) => {
+        dragHover = hovering;
+      },
+      onDrop: (paths) => {
+        dragHover = false;
+        launcher.importLocalModPaths(paths);
+      }
+    }).then((unlisten) => {
+      if (disposed) {
+        unlisten();
+      } else {
+        cleanup = unlisten;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  });
 
   async function handleCreateProfile(e: Event) {
     e.preventDefault();
@@ -70,10 +102,40 @@
     }
     input.value = "";
   }
+
+  function handleHtmlDragOver(e: DragEvent) {
+    if (launcher.isDesktop) return;
+    e.preventDefault();
+    dragHover = true;
+  }
+
+  function handleHtmlDragLeave(e: DragEvent) {
+    if (launcher.isDesktop) return;
+    if (e.currentTarget === e.target) {
+      dragHover = false;
+    }
+  }
+
+  async function handleHtmlDrop(e: DragEvent) {
+    if (launcher.isDesktop) return;
+    e.preventDefault();
+    dragHover = false;
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    for (const file of files) {
+      await launcher.importLocalMod(file);
+    }
+  }
 </script>
 
 {#if launcher.bootstrap}
-  <div class="space-y-4">
+  <div
+    class="relative space-y-4"
+    ondragover={handleHtmlDragOver}
+    ondragleave={handleHtmlDragLeave}
+    ondrop={handleHtmlDrop}
+    role="region"
+    aria-label="Mods library workspace"
+  >
     <!-- Hidden file input strictly for browser preview import fallback -->
     <input
       bind:this={fileInputEl}
@@ -85,7 +147,27 @@
       tabindex="-1"
     />
 
-    <!-- Top Toolbar: Profile Selector + Import + New Profile -->
+    {#if dragHover}
+      <div
+        class="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-6"
+      >
+        <div
+          class="flex max-w-[440px] flex-col items-center rounded-[8px] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-card)] px-8 py-7 text-center shadow-2xl"
+        >
+          <Upload size={26} class="text-[var(--accent)]" />
+          <div class="mt-2.5 text-[15px] font-semibold text-[var(--fg-primary)]">
+            Drop GW1 Mod Archive to Auto-Import
+          </div>
+          <p class="mt-1 text-[12px] text-[var(--fg-secondary)]">
+            Supports <code class="mono">.fbmod</code>, <code class="mono">.zip</code>,
+            <code class="mono">.rar</code>, and <code class="mono">.7z</code>. Curated Nexus/GameBanana
+            downloads automatically match their card.
+          </p>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Top Toolbar: Profile Selector + Scan Downloads + Import + New Profile -->
     <section
       aria-label="Profile and mod library controls"
       class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-4"
@@ -126,14 +208,26 @@
           </button>
         </div>
 
-        <button
-          type="button"
-          onclick={triggerImport}
-          class="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-        >
-          <Upload size={14} />
-          Import Mod
-        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={launcher.scanningDownloads}
+            onclick={() => launcher.scanDownloads()}
+            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-50"
+          >
+            <FolderSearch size={14} />
+            {launcher.scanningDownloads ? "Scanning..." : "Scan Downloads"}
+          </button>
+
+          <button
+            type="button"
+            onclick={triggerImport}
+            class="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
+          >
+            <Upload size={14} />
+            Import Mod
+          </button>
+        </div>
       </div>
 
       {#if creatingProfile}
@@ -232,12 +326,12 @@
       aria-label="Curated and local GW1 mods"
       class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
     >
-      <div class="flex items-center justify-between border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[12px] text-[var(--fg-secondary)]">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[12px] text-[var(--fg-secondary)]">
         <span class="tabular">
           Showing {rows.length} of {launcher.bootstrap.mods.length} mods ·
           {launcher.enabledModsInActiveProfile.length} enabled in {launcher.activeProfile?.name ?? "profile"}
         </span>
-        <span>Enabled mods are ordered top-to-bottom for Frosty compilation</span>
+        <span>Drop .fbmod / .zip / .rar / .7z anywhere here to auto-match curated cards</span>
       </div>
 
       {#if rows.length === 0}
@@ -253,6 +347,8 @@
               dl && dl.total_bytes > 0
                 ? Math.round((dl.bytes_downloaded / dl.total_bytes) * 100)
                 : 0}
+            {@const externalHeavy = isExternalHeavyMod(row.mod)}
+            {@const sourceLabel = getExternalSourceLabel(row.mod.external_url)}
             <li class="px-4 py-3 transition-colors hover:bg-[var(--hover-subtle)]">
               <div class="flex items-center justify-between gap-4">
                 <!-- Left: Toggle + Metadata -->
@@ -298,7 +394,20 @@
 
                     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                       {#if row.mod.installed}
-                        <span class="text-[var(--status-nominal)]">Installed</span>
+                        <span class="inline-flex items-center gap-1 text-[var(--status-nominal)]">
+                          <CheckCircle2 size={11} />
+                          {row.mod.download_policy === "bundled" ? "Bundled · Installed" : "Installed"}
+                        </span>
+                      {:else if externalHeavy}
+                        <span class="inline-flex items-center gap-1 text-[var(--accent)]">
+                          <ExternalLink size={11} />
+                          &gt; 100 MB · Download from {sourceLabel} (auto-matched)
+                        </span>
+                      {:else if row.mod.download_policy === "bundled"}
+                        <span class="inline-flex items-center gap-1 text-[var(--fg-secondary)]">
+                          <Download size={11} />
+                          Not in mods/core/ yet · Auto-matched on import
+                        </span>
                       {:else}
                         <span class="inline-flex items-center gap-1 text-[var(--accent)]">
                           <Download size={11} />
@@ -333,8 +442,26 @@
                   </div>
                 </div>
 
-                <!-- Right: Load Order Controls for Enabled Mods -->
-                <div class="flex shrink-0 items-center gap-1">
+                <!-- Right: External Download Action or Load Order Controls -->
+                <div class="flex shrink-0 items-center gap-1.5">
+                  {#if !row.mod.installed && row.mod.external_url}
+                    <a
+                      href={row.mod.external_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onclick={(e) => {
+                        if (launcher.isDesktop) {
+                          e.preventDefault();
+                        }
+                        launcher.openExternalModPage(row.mod);
+                      }}
+                      class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
+                    >
+                      <ExternalLink size={12} class="text-[var(--accent)]" />
+                      Get on {sourceLabel}
+                    </a>
+                  {/if}
+
                   {#if row.enabled}
                     <button
                       type="button"

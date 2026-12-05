@@ -64,8 +64,8 @@ export function filterAndSortMods(
 }
 
 /**
- * Collects auto_on_setup Core mods and tools that are not yet installed and already have
- * a staged SHA-256 hash (quietly skipping `pending_staging` entries without false errors).
+ * Collects auto_on_setup assets that are not yet installed and already have
+ * a staged SHA-256 hash (skipping `bundled`, `external_nexus`, and `pending_staging`).
  */
 export function collectAutoSetupAssetIds(
   mods: ModRecord[],
@@ -79,9 +79,91 @@ export function collectAutoSetupAssetIds(
     item.download_policy === "auto_on_setup" &&
     !item.installed &&
     Boolean(item.sha256) &&
-    item.sha256 !== "pending_staging";
+    item.sha256 !== "pending_staging" &&
+    item.sha256 !== "bundled";
 
-  return [...tools.filter(isReadyToFetch).map((t) => t.id), ...mods.filter(isReadyToFetch).map((m) => m.id)];
+  return [
+    ...tools.filter(isReadyToFetch).map((t) => t.id),
+    ...mods.filter(isReadyToFetch).map((m) => m.id)
+  ];
+}
+
+export function isExternalHeavyMod(mod: ModRecord): boolean {
+  return (
+    mod.download_policy === "external_nexus" ||
+    (mod.tier === "heavy" && !mod.installed && Boolean(mod.external_url))
+  );
+}
+
+export function getExternalSourceLabel(url: string | null | undefined): string {
+  if (!url) return "Download Page";
+  const lower = url.toLowerCase();
+  if (lower.includes("nexusmods.com")) return "Nexus Mods";
+  if (lower.includes("gamebanana.com")) return "GameBanana";
+  if (lower.includes("github.com")) return "GitHub";
+  return "Download Page";
+}
+
+export function normalizeModToken(value: string): string {
+  const withoutExt = value
+    .trim()
+    .replace(/\.(fbmod|zip|rar|7z)$/i, "")
+    .replace(/[-_\s]+v?\d+(?:[._-]\d+)*(?:[a-z])?(?:[-_\s]+\d{6,})?$/i, "");
+  return withoutExt.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Matches a downloaded mod filename (such as a Nexus Mods archive or `.fbmod`)
+ * to its curated card so imports update the existing card cleanly without duplicates.
+ */
+export function matchCuratedModByFilename(
+  filename: string,
+  mods: ModRecord[]
+): ModRecord | null {
+  const stemNorm = normalizeModToken(filename);
+  const rawNorm = filename
+    .trim()
+    .replace(/\.(fbmod|zip|rar|7z)$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  if (!stemNorm && !rawNorm) return null;
+
+  const curated = mods.filter((m) => !m.local_import && m.tier !== "local");
+
+  // Stage 1: Exact normalized match against source filename, id, or name
+  for (const mod of curated) {
+    const relName = mod.source_relpath.split("/").pop() ?? mod.source_relpath;
+    const candidates = [
+      normalizeModToken(relName),
+      normalizeModToken(mod.id),
+      normalizeModToken(mod.name)
+    ].filter((c) => c.length >= 4);
+
+    if (candidates.some((c) => c === stemNorm || c === rawNorm)) {
+      return mod;
+    }
+  }
+
+  // Stage 2: Substring match for Nexus versioned filenames (e.g. "Fresh-Bloom Remastered-13-1-0-4.zip")
+  let best: { mod: ModRecord; score: number } | null = null;
+  for (const mod of curated) {
+    const relName = mod.source_relpath.split("/").pop() ?? mod.source_relpath;
+    const candidates = [
+      normalizeModToken(relName),
+      normalizeModToken(mod.id),
+      normalizeModToken(mod.name)
+    ].filter((c) => c.length >= 5);
+
+    for (const c of candidates) {
+      if (rawNorm.includes(c) || (stemNorm.length >= 5 && c.includes(stemNorm))) {
+        if (!best || c.length > best.score) {
+          best = { mod, score: c.length };
+        }
+      }
+    }
+  }
+
+  return best?.mod ?? null;
 }
 
 /**
@@ -125,6 +207,7 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatShortSha(sha256: string): string {
+  if (sha256 === "bundled") return "Bundled";
   if (!sha256 || sha256 === "pending_staging") return "Pending release hash";
   if (sha256.length <= 14) return sha256;
   return `${sha256.slice(0, 8)}…${sha256.slice(-4)}`;

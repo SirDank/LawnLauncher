@@ -10,6 +10,21 @@ pub use manifest::{
     ServerBackendSpec, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
 };
 
+pub const MAX_PROXY_LOG_BYTES: u64 = 1024 * 1024; // 1 MiB rotation threshold
+
+/// Rotates `log_path` to `<log_path>.1` when it reaches or exceeds `max_bytes`.
+pub fn rotate_log_if_oversized(log_path: &std::path::Path, max_bytes: u64) {
+    if let Ok(meta) = std::fs::metadata(log_path) {
+        if meta.len() >= max_bytes {
+            let mut backup_os = log_path.as_os_str().to_os_string();
+            backup_os.push(".1");
+            let backup_path = std::path::PathBuf::from(backup_os);
+            let _ = std::fs::remove_file(&backup_path);
+            let _ = std::fs::rename(log_path, &backup_path);
+        }
+    }
+}
+
 #[cfg(all(windows, not(test)))]
 mod win32_proxy {
     use crate::manifest::{
@@ -24,13 +39,14 @@ mod win32_proxy {
     use std::thread;
     use std::time::Duration;
     use windows_sys::core::HRESULT;
-    use windows_sys::Win32::Foundation::{BOOL, HMODULE, MAX_PATH};
+    use windows_sys::Win32::Foundation::{BOOL, HMODULE};
     use windows_sys::Win32::System::LibraryLoader::{
         DisableThreadLibraryCalls, GetModuleFileNameW, GetProcAddress, LoadLibraryW,
     };
     use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
     use windows_sys::Win32::System::Threading::CreateThread;
 
+    const PATH_BUF_LEN: usize = 4096;
     const E_FAIL_HR: HRESULT = -2147467259; // 0x80004005
     const S_FALSE_HR: HRESULT = 1;
     const DLL_PROCESS_ATTACH: u32 = 1;
@@ -77,6 +93,7 @@ mod win32_proxy {
         if let Some(parent) = log_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
+        crate::rotate_log_if_oversized(log_path, crate::MAX_PROXY_LOG_BYTES);
         if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_path) {
             let _ = writeln!(file, "[dinput8-proxy] {line}");
         }
@@ -85,9 +102,9 @@ mod win32_proxy {
     /// Lazily resolves %SystemRoot%\System32\dinput8.dll and its exports OUTSIDE DllMain
     /// to strictly obey Windows loader-lock rules.
     fn resolve_system_dinput8() -> Option<SystemDInput8> {
-        let mut buf = [0u16; MAX_PATH as usize];
-        // SAFETY: Win32 GetSystemDirectoryW writes at most MAX_PATH UTF-16 code units into `buf`.
-        let len = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), MAX_PATH) } as usize;
+        let mut buf = vec![0u16; PATH_BUF_LEN];
+        // SAFETY: Win32 GetSystemDirectoryW writes at most PATH_BUF_LEN UTF-16 code units into `buf`.
+        let len = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), PATH_BUF_LEN as u32) } as usize;
         if len == 0 || len >= buf.len() {
             return None;
         }
@@ -126,13 +143,14 @@ mod win32_proxy {
     }
 
     fn current_dll_or_exe_dir() -> Option<PathBuf> {
-        let mut buf = [0u16; MAX_PATH as usize];
+        let mut buf = vec![0u16; PATH_BUF_LEN];
         let hmod = PROXY_HMODULE
             .get()
             .map(|&raw| raw as HMODULE)
             .unwrap_or(std::ptr::null_mut());
-        // SAFETY: Queries proxy DLL (or process executable) path into fixed UTF-16 buffer.
-        let len = unsafe { GetModuleFileNameW(hmod, buf.as_mut_ptr(), MAX_PATH) } as usize;
+        // SAFETY: Queries proxy DLL (or process executable) path into UTF-16 buffer.
+        let len =
+            unsafe { GetModuleFileNameW(hmod, buf.as_mut_ptr(), PATH_BUF_LEN as u32) } as usize;
         if len == 0 || len >= buf.len() {
             return None;
         }
@@ -401,5 +419,23 @@ mod win32_proxy {
             Some(real_fn) => real_fn(),
             None => std::ptr::null(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn rotates_oversized_proxy_log_to_dot_1() {
+        let dir = tempdir().unwrap();
+        let log = dir.path().join("dinput8-proxy.log");
+        std::fs::write(&log, vec![b'x'; 2048]).unwrap();
+
+        rotate_log_if_oversized(&log, 1024);
+        assert!(!log.exists());
+        let backup = dir.path().join("dinput8-proxy.log.1");
+        assert_eq!(std::fs::metadata(&backup).unwrap().len(), 2048);
     }
 }

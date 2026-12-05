@@ -8,7 +8,10 @@ use gw1_assets::downloader::{
     build_http_client, check_free_disk_space_2x, download_verified_asset,
     extract_verified_tool_zip, DownloadProgress,
 };
-use gw1_assets::importer::import_local_mod;
+use gw1_assets::importer::{
+    commit_inspected_mods, extract_and_inspect_mod_source, find_curated_download_candidates,
+    resolve_user_downloads_dir, InspectedExtractedMod,
+};
 use gw1_assets::manifest::ModsManifest;
 use gw1_assets::updater::{
     check_github_app_update, has_app_rollback_backups, stage_app_update_zip,
@@ -183,12 +186,95 @@ pub fn create_mod_profile(
 }
 
 #[tauri::command]
-pub fn import_local_mod_file(
+pub async fn import_local_mod_file(
     state: State<'_, SharedAppState>,
     file_path: String,
 ) -> Result<Vec<ModRecord>, String> {
+    let paths = state.paths.clone();
+    let src = PathBuf::from(file_path);
+    let inspected =
+        tokio::task::spawn_blocking(move || extract_and_inspect_mod_source(&paths, &src))
+            .await
+            .map_err(map_err)?
+            .map_err(map_err)?;
+
     let store = state.store.lock().map_err(map_err)?;
-    import_local_mod(&state.paths, &store, &PathBuf::from(file_path)).map_err(map_err)
+    commit_inspected_mods(&state.paths, &store, inspected).map_err(map_err)
+}
+
+#[tauri::command]
+pub async fn scan_downloads_for_mods(
+    state: State<'_, SharedAppState>,
+) -> Result<Vec<ModRecord>, String> {
+    let Some(downloads_dir) = resolve_user_downloads_dir() else {
+        return Ok(Vec::new());
+    };
+    let uninstalled: Vec<ModRecord> = {
+        let store = state.store.lock().map_err(map_err)?;
+        store
+            .list_mods()
+            .map_err(map_err)?
+            .into_iter()
+            .filter(|m| !m.local_import && !m.installed)
+            .collect()
+    };
+    if uninstalled.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let paths = state.paths.clone();
+    let inspected_batches: Vec<Vec<InspectedExtractedMod>> =
+        tokio::task::spawn_blocking(move || {
+            let candidates = find_curated_download_candidates(&downloads_dir, &uninstalled);
+            let mut batches = Vec::new();
+            for cand in candidates {
+                if let Ok(items) = extract_and_inspect_mod_source(&paths, &cand) {
+                    batches.push(items);
+                }
+            }
+            batches
+        })
+        .await
+        .map_err(map_err)?;
+
+    let store = state.store.lock().map_err(map_err)?;
+    let mut matched = Vec::new();
+    for batch in inspected_batches {
+        if let Ok(committed) = commit_inspected_mods(&state.paths, &store, batch) {
+            for rec in committed {
+                if !rec.local_import {
+                    matched.push(rec);
+                }
+            }
+        }
+    }
+    Ok(matched)
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let allowed = url.starts_with("https://www.nexusmods.com/")
+        || url.starts_with("https://gamebanana.com/")
+        || url.starts_with("https://github.com/");
+    if !allowed {
+        return Err("Blocked external URL outside allowlisted mod hosts.".into());
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(map_err)?;
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+    }
+    Ok(())
 }
 
 #[tauri::command]

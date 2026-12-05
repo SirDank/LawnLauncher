@@ -9,8 +9,10 @@ import {
   getBootstrapState,
   getDiagnostics,
   getLogTail,
+  importLocalModPath,
   isTauriRuntime,
   launchGw1,
+  openExternalUrl,
   pickAndImportLocalMod,
   pickGw1Folder,
   reorderProfileMods,
@@ -19,26 +21,32 @@ import {
   rollbackLkgProfile,
   runPanicVanillaReset,
   saveAppConfig,
+  scanDownloadsForMods,
   setModeAndProfile,
   toggleProfileMod
 } from "./ipc";
-import { collectAutoSetupAssetIds, shouldShowLkgRollbackBanner } from "./rules";
-import type {
-  AppConfig,
-  AppUpdateCheck,
-  BootstrapPayload,
-  DiagnosticsSnapshot,
-  DownloadProgress,
-  FrostyProgressEvent,
-  GuardrailFinding,
-  LaunchMode,
-  LaunchSessionOutcome,
-  LkgSnapshot,
-  ModProfile,
-  ModRecord,
-  NavTab,
-  OsThemePayload,
-  ThemePreference
+import {
+  collectAutoSetupAssetIds,
+  getExternalSourceLabel,
+  shouldShowLkgRollbackBanner
+} from "./rules";
+import {
+  formatBytes,
+  type AppConfig,
+  type AppUpdateCheck,
+  type BootstrapPayload,
+  type DiagnosticsSnapshot,
+  type DownloadProgress,
+  type FrostyProgressEvent,
+  type GuardrailFinding,
+  type LaunchMode,
+  type LaunchSessionOutcome,
+  type LkgSnapshot,
+  type ModProfile,
+  type ModRecord,
+  type NavTab,
+  type OsThemePayload,
+  type ThemePreference
 } from "./types";
 
 export interface ToastNotice {
@@ -58,6 +66,8 @@ class LauncherStore {
   // Active operations & dialogs
   frostyProgress = $state<FrostyProgressEvent | null>(null);
   launching = $state(false);
+  scanningDownloads = $state(false);
+  lastOpenedExternalModId = $state<string | null>(null);
   trayResidentActive = $state(false);
   lastSessionOutcome = $state<LaunchSessionOutcome | null>(null);
   activeDownloads = $state<Record<string, DownloadProgress>>({});
@@ -161,7 +171,7 @@ class LauncherStore {
         this.notify("warning", this.bootstrap.boot_recovery.summary);
       }
 
-      // Check whether any auto_on_setup core mods or tools with staged hashes need background fetch
+      // Only auto-fetch assets with explicit auto_on_setup policy and staged hashes
       const missingReady = collectAutoSetupAssetIds(this.bootstrap.mods, this.bootstrap.tools);
       if (missingReady.length > 0 && this.bootstrap.config.auto_fetch_core_assets) {
         this.runCoreAssetBackgroundFetch(missingReady);
@@ -232,7 +242,26 @@ class LauncherStore {
       return;
     }
 
-    // Tier 2 Heavy mods download once when first toggled ON
+    // Heavy mods (>= 100 MB) are downloaded by the user from Nexus Mods / GameBanana
+    if (enabled && !mod.installed && mod.download_policy === "external_nexus") {
+      const source = getExternalSourceLabel(mod.external_url);
+      this.notify(
+        "info",
+        `${mod.name} (${formatBytes(mod.size_bytes)}) exceeds the 100 MB bundle cap. Download from ${source}, then click Scan Downloads or drop the archive here.`
+      );
+      return;
+    }
+
+    if (enabled && !mod.installed && mod.download_policy === "bundled") {
+      const source = getExternalSourceLabel(mod.external_url);
+      this.notify(
+        "warning",
+        `${mod.name} is not present in mods/core/ yet. Download it from ${source} and drop it here or click Import Mod.`
+      );
+      return;
+    }
+
+    // Optional on_enable fallback for any manifest-hosted assets
     if (enabled && !mod.installed && mod.download_policy === "on_enable") {
       try {
         await downloadManifestAsset(mod.id, (prog) => {
@@ -251,6 +280,49 @@ class LauncherStore {
 
     const updatedProfile = await toggleProfileMod(this.activeProfile.id, mod.id, enabled);
     this.replaceProfile(updatedProfile);
+  }
+
+  async openExternalModPage(mod: ModRecord) {
+    if (!mod.external_url) return;
+    this.lastOpenedExternalModId = mod.id;
+    const source = getExternalSourceLabel(mod.external_url);
+    try {
+      if (this.isDesktop) {
+        await openExternalUrl(mod.external_url);
+      }
+      this.notify(
+        "info",
+        `Opened ${source} for ${mod.name}. Once downloaded, click Scan Downloads or drop the file here.`
+      );
+    } catch (err) {
+      this.notify("error", `Could not open ${source}: ${String(err)}`);
+    }
+  }
+
+  async scanDownloads() {
+    if (this.scanningDownloads) return;
+    this.scanningDownloads = true;
+    try {
+      const matched = await scanDownloadsForMods(this.lastOpenedExternalModId);
+      this.bootstrap = await getBootstrapState();
+      this.logContent = await getLogTail(this.selectedLog);
+      if (matched.length === 0) {
+        this.notify(
+          "info",
+          "No new curated GW1 mod archives found in Downloads. You can also drag & drop files directly onto this list."
+        );
+        return;
+      }
+      this.lastOpenedExternalModId = null;
+      this.notify(
+        "success",
+        `Matched & installed ${matched.map((m) => m.name).join(", ")} directly into curated mod card(s).`
+      );
+    } catch (err) {
+      this.notify("error", `Downloads scan failed: ${String(err)}`);
+    } finally {
+      this.scanningDownloads = false;
+    }
   }
 
   async moveModOrder(modId: string, direction: -1 | 1) {
@@ -283,20 +355,63 @@ class LauncherStore {
   async importLocalMod(file?: File) {
     try {
       const imported = await pickAndImportLocalMod(file);
-      if (imported.length === 0) return;
-      this.bootstrap = await getBootstrapState();
-      if (this.activeProfile) {
-        for (const m of imported) {
+      await this.finalizeImportedMods(imported);
+    } catch (err) {
+      this.notify("error", String(err));
+    }
+  }
+
+  async importLocalModPaths(paths: string[]) {
+    if (paths.length === 0) return;
+    const allImported: ModRecord[] = [];
+    const errors: string[] = [];
+    for (const filePath of paths) {
+      try {
+        const imported = await importLocalModPath(filePath);
+        allImported.push(...imported);
+      } catch (err) {
+        errors.push(String(err));
+      }
+    }
+    if (allImported.length > 0) {
+      await this.finalizeImportedMods(allImported);
+    }
+    if (errors.length > 0) {
+      this.notify("error", errors[0]);
+    }
+  }
+
+  private async finalizeImportedMods(imported: ModRecord[]) {
+    if (imported.length === 0) return;
+    this.bootstrap = await getBootstrapState();
+    this.logContent = await getLogTail(this.selectedLog);
+
+    if (this.activeProfile) {
+      for (const m of imported) {
+        if (!m.opt_in_mutator) {
           const updated = await toggleProfileMod(this.activeProfile.id, m.id, true);
           this.replaceProfile(updated);
         }
       }
+    }
+
+    const curated = imported.filter((m) => !m.local_import);
+    const local = imported.filter((m) => m.local_import);
+    if (curated.length > 0 && local.length === 0) {
       this.notify(
         "success",
-        `Imported ${imported.map((m) => m.name).join(", ")} into mods/local/.`
+        `Matched & installed ${curated.map((m) => m.name).join(", ")} into curated card(s).`
       );
-    } catch (err) {
-      this.notify("error", String(err));
+    } else if (curated.length > 0 && local.length > 0) {
+      this.notify(
+        "success",
+        `Matched ${curated.length} curated mod(s) and imported ${local.length} local mod(s).`
+      );
+    } else {
+      this.notify(
+        "success",
+        `Imported ${local.map((m) => m.name).join(", ")} into mods/local/.`
+      );
     }
   }
 
@@ -411,17 +526,20 @@ class LauncherStore {
   async verifyAndFetchTools() {
     if (!this.bootstrap) return;
     const readyTools = this.bootstrap.tools.filter(
-      (t) => !t.installed && t.sha256 && t.sha256 !== "pending_staging"
+      (t) =>
+        !t.installed &&
+        t.download_policy !== "bundled" &&
+        t.sha256 &&
+        t.sha256 !== "pending_staging" &&
+        t.sha256 !== "bundled"
     );
     if (readyTools.length === 0) {
-      const pendingCount = this.bootstrap.tools.filter(
-        (t) => !t.installed && t.sha256 === "pending_staging"
-      ).length;
+      const missingBundled = this.bootstrap.tools.filter((t) => !t.installed);
       this.notify(
-        "info",
-        pendingCount > 0
-          ? `All staged tools are present (${pendingCount} tool asset(s) still awaiting mod-assets release staging).`
-          : "All manifest tools are installed and verified."
+        missingBundled.length > 0 ? "warning" : "info",
+        missingBundled.length > 0
+          ? `${missingBundled.length} bundled tool(s) missing from portable tools/: ${missingBundled.map((t) => t.name).join(", ")}.`
+          : "All bundled Frosty SDK assemblies and tool DLLs are verified in portable tools/."
       );
       return;
     }

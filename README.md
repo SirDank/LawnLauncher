@@ -3,7 +3,7 @@
 Portable, Windows-native mod manager, offline AI bot launcher, and private-server launch hub for **Plants vs. Zombies: Garden Warfare 1** (`PVZ.Main_Win64_Retail.exe`).
 
 > [!NOTE]
-> **Active Implementation**: Core M0–M5 workspace crates, custom `dinput8.dll` proxy, `.NET Framework 4.8` Frosty sidecar harness, Tauri v2 + Svelte 5 Fluent 2 desktop UI, and Windows CI/release workflows are implemented per [docs/DECISIONS.md](docs/DECISIONS.md). Windows-native `cargo xtask ci` verification and upstream `mod-assets` binary staging remain before public v0.1.0 tagging.
+> **Active Implementation**: Core workspace crates, custom `dinput8.dll` proxy, `.NET Framework 4.8` Frosty sidecar (`sidecars/gw1-frosty-worker/lib/`), Tauri v2 + Svelte 5 Fluent 2 desktop UI, and Windows CI/release workflows are implemented per [docs/DECISIONS.md](docs/DECISIONS.md). Place third-party tool DLLs in `sidecars/tools/` and `< 100 MB` Core `.fbmod`s in `assets/mods/core/` before running `cargo xtask package-portable`.
 
 ## Key Features
 
@@ -15,7 +15,7 @@ Portable, Windows-native mod manager, offline AI bot launcher, and private-serve
   2. **Offline AI (`PrivatePlay`)** (automated `PvZ-GW-Map-Loader.dll` + Map/Mode presets)
   3. **GardenGate** (local / host / direct-IP co-op)
   4. **Cypress** (local / host / direct-IP sessions)
-- **Simple Local Mod List & Standing `mod-assets` Delivery**: Curated local mod manager + `.fbmod`/`.zip`/`.rar` import, warn-only conflict/mode guardrails with `"Launch anyway"` override, Diagnostics + LKG Crash Rollback, and atomic detached app-only self-updates with `*.bak` rollback.
+- **Tiered Mod Delivery & Automated Curated Matching**: Bundles Frosty SDK, all 4 tool DLLs (`sidecars/tools/`), and `< 100 MB` Core `.fbmod` mods (`assets/mods/core/`) straight into the portable ZIP. Heavy `>= 100 MB` mods (`UI Remastered`, `Fresh-Bloom Remastered`, `Graveyard Ops`) link directly to Nexus Mods / GameBanana and automatically match into their curated cards via Drag & Drop, **Import Mod**, or one-click **Scan Downloads** (`.fbmod`/`.zip`/`.rar`/`.7z` up to 1.5 GB). Includes warn-only conflict/mode guardrails, Diagnostics + 45s LKG Crash Rollback, and atomic detached self-updates with `*.bak` rollback.
 
 ## Tech Stack
 

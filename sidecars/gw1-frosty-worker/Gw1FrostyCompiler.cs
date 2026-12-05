@@ -133,12 +133,22 @@ namespace LawnLauncher.FrostyWorker
         private int InvokeUpstreamFrostyModExecutor(CompileRequest req, string targetModData)
         {
             var running = Process.GetProcessesByName(Gw1ProcessName);
-            if (running.Length > 0)
+            try
             {
-                return Fail(
-                    "preflight",
-                    $"{Gw1ExeName} is already running (PID {running[0].Id}). Close the game before rebuilding ModData."
-                );
+                if (running.Length > 0)
+                {
+                    return Fail(
+                        "preflight",
+                        $"{Gw1ExeName} is already running (PID {running[0].Id}). Close the game before rebuilding ModData."
+                    );
+                }
+            }
+            finally
+            {
+                foreach (var proc in running)
+                {
+                    proc.Dispose();
+                }
             }
 
             var prevCwd = Environment.CurrentDirectory;

@@ -105,7 +105,7 @@
             Runtime Tools &amp; Frosty SDK (<code class="mono text-[12px]">tools/</code>)
           </h2>
           <p class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
-            SHA-256 verified third-party DLLs and <code class="mono text-[11px]">frosty-gw1-sdk.zip</code> extracted cleanly inside your portable folder.
+            Bundled Frosty GW1 runtime assemblies and third-party hook/server DLLs staged cleanly inside portable <code class="mono text-[11px]">tools/</code>.
           </p>
         </div>
         <button
@@ -114,7 +114,7 @@
           class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
         >
           <Download size={13} />
-          Verify / Fetch Tools
+          Verify Tools
         </button>
       </div>
 
@@ -133,10 +133,12 @@
             <div class="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold">
               {#if tool.installed}
                 <CheckCircle2 size={14} class="text-[var(--status-nominal)]" />
-                <span class="text-[var(--status-nominal)]">Installed</span>
+                <span class="text-[var(--status-nominal)]">
+                  {tool.download_policy === "bundled" ? "Bundled" : "Installed"}
+                </span>
               {:else if tool.sha256 === "pending_staging"}
                 <AlertTriangle size={14} class="text-[var(--fg-secondary)]" />
-                <span class="text-[var(--fg-secondary)]">Pending Staging</span>
+                <span class="text-[var(--fg-secondary)]">Not Staged</span>
               {:else}
                 <AlertTriangle size={14} class="text-[var(--status-warning)]" />
                 <span class="text-[var(--status-warning)]">Missing</span>

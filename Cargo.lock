@@ -5523,6 +5523,7 @@ dependencies = [
  "gw1-assets",
  "gw1-core",
  "serde_json",
+ "tempfile",
  "walkdir",
  "zip",
 ]

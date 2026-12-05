@@ -180,22 +180,47 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
         });
     }
 
-    // 8. Frosty worker health
+    // 8. Frosty worker & bundled GW1 SDK health
     let worker_exe = paths.tools_dir.join("gw1-frosty-worker.exe");
+    let required_sdk_files = [
+        "FrostyCore.dll",
+        "FrostySdk.dll",
+        "FrostyModSupport.dll",
+        "Profiles/PVZ1SDK.dll",
+    ];
+    let missing_sdk: Vec<&str> = required_sdk_files
+        .iter()
+        .copied()
+        .filter(|rel| !paths.tools_dir.join(rel).is_file())
+        .collect();
+    let (frosty_status, frosty_detail) = if worker_exe.is_file() && missing_sdk.is_empty() {
+        (
+            CheckStatus::Ok,
+            format!(
+                "Worker and bundled GW1 Frosty SDK ready in {}",
+                paths.tools_dir.display()
+            ),
+        )
+    } else if !worker_exe.is_file() {
+        (
+            CheckStatus::Warning,
+            "tools/gw1-frosty-worker.exe not staged yet (build via cargo xtask build-sidecars)."
+                .into(),
+        )
+    } else {
+        (
+            CheckStatus::Warning,
+            format!(
+                "gw1-frosty-worker.exe present, but missing bundled Frosty SDK file(s): {}",
+                missing_sdk.join(", ")
+            ),
+        )
+    };
     checks.push(HealthCheckItem {
         id: "frosty_worker".into(),
-        label: "Frosty Worker Sidecar (.NET 4.8)".into(),
-        status: if worker_exe.is_file() {
-            CheckStatus::Ok
-        } else {
-            CheckStatus::Warning
-        },
-        detail: if worker_exe.is_file() {
-            format!("Present at {}", worker_exe.display())
-        } else {
-            "tools/gw1-frosty-worker.exe not staged yet (build via cargo xtask build-sidecars)."
-                .into()
-        },
+        label: "Frosty Worker & GW1 SDK (.NET 4.8)".into(),
+        status: frosty_status,
+        detail: frosty_detail,
     });
 
     // 9. Last proxy DLL session status (`data/logs/proxy_status.json`)

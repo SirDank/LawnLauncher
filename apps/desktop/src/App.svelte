@@ -2,6 +2,8 @@
   import {
     Activity,
     AlertTriangle,
+    CheckCircle2,
+    Info,
     Layers,
     Minimize2,
     Play,
@@ -35,12 +37,12 @@
       case "mods":
         return {
           title: "Mods",
-          subtitle: "Manage curated Core/Heavy .fbmod packs, local imports, and Frosty load order."
+          subtitle: "Manage bundled Core mods, > 100 MB Nexus/GameBanana imports, and Frosty load order."
         };
       case "diagnostics":
         return {
           title: "Diagnostics",
-          subtitle: "Inspect portable isolation, logs, Last-Known-Good rollback, and vanilla reset."
+          subtitle: "Inspect portable isolation, bundled tools, logs, LKG rollback, and vanilla reset."
         };
       case "settings":
         return {
@@ -53,6 +55,7 @@
   $effect(() => {
     launcher.init();
 
+    let disposed = false;
     let cleanupEvents: (() => void) | null = null;
     subscribeTauriEvents({
       onFrostyProgress: (ev) => {
@@ -68,11 +71,18 @@
         launcher.handleLaunchFinishedEvent(outcome);
       }
     }).then((unlisten) => {
-      cleanupEvents = unlisten;
+      if (disposed) {
+        unlisten();
+      } else {
+        cleanupEvents = unlisten;
+      }
     });
 
     const handleKeydown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "r" || e.key.toLowerCase() === "p")) {
+        e.preventDefault();
+      }
+      if (launcher.isDesktop && e.key === "F5") {
         e.preventDefault();
       }
     };
@@ -89,6 +99,7 @@
     window.addEventListener("contextmenu", handleContextMenu);
 
     return () => {
+      disposed = true;
       cleanupEvents?.();
       window.removeEventListener("keydown", handleKeydown);
       window.removeEventListener("contextmenu", handleContextMenu);
@@ -104,23 +115,14 @@
     <div>
       <!-- Brand Header -->
       <div class="flex items-center gap-2.5 border-b border-[var(--border-control)] px-4 py-4">
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 32 32"
-          fill="none"
+        <img
+          src="/logo.svg"
+          alt=""
+          width="28"
+          height="28"
           aria-hidden="true"
-          class="shrink-0"
-        >
-          <rect width="32" height="32" rx="6" fill="var(--accent)" />
-          <path
-            d="M10 9.5V22.5H21.5M14.5 9.5V18H22"
-            stroke="var(--accent-fg)"
-            stroke-width="2.6"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
+          class="h-7 w-7 shrink-0 rounded-[6px]"
+        />
         <div class="min-w-0">
           <div class="truncate text-[15px] font-semibold leading-tight text-[var(--fg-primary)]">
             LawnLauncher
@@ -300,17 +302,17 @@
   <div
     role="status"
     aria-live="polite"
-    class="fixed right-5 bottom-5 z-50 flex max-w-[420px] items-center gap-3 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] px-4 py-2.5 text-[13px] text-[var(--fg-primary)] shadow-lg"
+    class="fixed right-5 bottom-5 z-50 flex max-w-[420px] items-center gap-2.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] px-4 py-2.5 text-[13px] text-[var(--fg-primary)] shadow-lg"
   >
-    <span
-      class="h-2 w-2 shrink-0 rounded-full {launcher.toast.kind === 'error'
-        ? 'bg-[var(--status-critical)]'
-        : launcher.toast.kind === 'warning'
-          ? 'bg-[var(--status-warning)]'
-          : launcher.toast.kind === 'success'
-            ? 'bg-[var(--status-nominal)]'
-            : 'bg-[var(--accent)]'}"
-    ></span>
+    {#if launcher.toast.kind === "success"}
+      <CheckCircle2 size={15} class="shrink-0 text-[var(--status-nominal)]" />
+    {:else if launcher.toast.kind === "warning"}
+      <AlertTriangle size={15} class="shrink-0 text-[var(--status-warning)]" />
+    {:else if launcher.toast.kind === "error"}
+      <AlertTriangle size={15} class="shrink-0 text-[var(--status-critical)]" />
+    {:else}
+      <Info size={15} class="shrink-0 text-[var(--accent)]" />
+    {/if}
     <span class="leading-snug">{launcher.toast.message}</span>
     <button
       type="button"

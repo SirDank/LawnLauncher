@@ -14,7 +14,8 @@
 - Enforce desktop ergonomics: block browser reload/print shortcuts and default right-click menus outside inputs.
 - Preserve the 4-tab sidebar (`Play`, `Mods`, `Diagnostics`, `Settings`) and per-mode bound profile behavior.
 
-## Frosty Sidecar (`sidecars/gw1-frosty-worker/*`)
+## Frosty Sidecar & Bundling (`sidecars/*`, `assets/mods/core/*`)
 - Target `.NET Framework 4.8` (`net48`) exclusively so stock Windows 10/11 requires zero runtime downloads.
-- Emit structured line-delimited JSON (NDJSON) progress on stdout for `gw1-frosty-bridge`, and return non-zero exit codes whenever `FrostyModExecutor.Run(...)` cannot execute (never fake success).
-- Preserve all upstream FrostyToolsuite / FrostyToolsuiteGW1Linux GPL-3.0 copyright notices.
+- Emit structured line-delimited JSON (NDJSON) progress on stdout for `gw1-frosty-bridge`, prefer `FrostyModExecutor.Install(...)` over `Run(...)` to avoid double-launching GW1, and return non-zero exit codes whenever compilation cannot execute (never fake success).
+- Preserve all upstream FrostyToolsuite / FrostyToolsuiteGW1Linux / GardenGate / Cypress GPL-3.0 copyright notices.
+- Keep `assets/mods/core/` strictly `< 100 MiB` per `.fbmod`; heavy mods (`>= 100 MiB`) stay external (`external_nexus`) and auto-match on import or Downloads scan.

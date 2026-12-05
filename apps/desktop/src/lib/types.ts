@@ -34,6 +34,7 @@ export interface ModRecord {
   local_import: boolean;
   opt_in_mutator: boolean;
   description: string;
+  external_url?: string | null;
   guardrails: ModGuardrails;
   touched_assets: string[];
 }

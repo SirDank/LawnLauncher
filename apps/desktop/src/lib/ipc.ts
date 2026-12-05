@@ -3,6 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { mockBackend } from "./mockBackend";
 import type {
@@ -96,6 +97,28 @@ export async function pickAndImportLocalMod(browserFile?: File): Promise<ModReco
   }
   if (!browserFile) return [];
   return mockBackend.importLocalFile(browserFile);
+}
+
+export async function importLocalModPath(filePath: string): Promise<ModRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<ModRecord[]>("import_local_mod_file", { filePath });
+  }
+  return [];
+}
+
+export async function scanDownloadsForMods(
+  preferredModId?: string | null
+): Promise<ModRecord[]> {
+  if (isTauriRuntime()) {
+    return invoke<ModRecord[]>("scan_downloads_for_mods");
+  }
+  return mockBackend.scanDownloadsForMods(preferredModId);
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>("open_external_url", { url });
+  }
 }
 
 export async function pickGw1Folder(): Promise<string | null> {
@@ -264,4 +287,26 @@ export async function subscribeTauriEvents(handlers: {
       unlisten();
     }
   };
+}
+
+export async function subscribeDragDrop(handlers: {
+  onHover: (hovering: boolean) => void;
+  onDrop: (paths: string[]) => void;
+}): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  return getCurrentWebview().onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload.type === "enter" || payload.type === "over") {
+      handlers.onHover(true);
+    } else if (payload.type === "drop") {
+      handlers.onHover(false);
+      if (payload.paths.length > 0) {
+        handlers.onDrop(payload.paths);
+      }
+    } else {
+      handlers.onHover(false);
+    }
+  });
 }

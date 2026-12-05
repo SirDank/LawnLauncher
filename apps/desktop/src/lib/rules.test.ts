@@ -7,6 +7,9 @@ import {
   formatCategoryLabel,
   formatDuration,
   formatShortSha,
+  getExternalSourceLabel,
+  isExternalHeavyMod,
+  matchCuratedModByFilename,
   shouldShowLkgRollbackBanner
 } from "./rules";
 import { formatBytes } from "./types";
@@ -23,6 +26,7 @@ test("formatDuration and formatShortSha produce crisp tabular labels", () => {
   assert.equal(formatDuration(45), "45s");
   assert.equal(formatDuration(120), "2m");
   assert.equal(formatDuration(642), "10m 42s");
+  assert.equal(formatShortSha("bundled"), "Bundled");
   assert.equal(formatShortSha("pending_staging"), "Pending release hash");
   assert.equal(
     formatShortSha("f6da334a9ddd0d30c9162c1b96688c179c3cd709e7495e76ae7ebf33d54b986f"),
@@ -47,14 +51,31 @@ test("filterAndSortMods puts enabled mods in load_order ahead of disabled mods",
   assert.equal(heavyRows.length, 1);
   assert.equal(heavyRows[0].mod.id, "fresh-bloom");
   assert.equal(heavyRows[0].mod.fbmod_version, 5);
+  assert.equal(isExternalHeavyMod(heavyRows[0].mod), true);
+  assert.equal(getExternalSourceLabel(heavyRows[0].mod.external_url), "Nexus Mods");
+});
+
+test("matchCuratedModByFilename matches Nexus and GameBanana archives into curated cards", () => {
+  const boot = mockBackend.getBootstrap();
+  assert.equal(
+    matchCuratedModByFilename("Fresh-Bloom Remastered-13-1-0-4-1710000000.zip", boot.mods)?.id,
+    "fresh-bloom"
+  );
+  assert.equal(
+    matchCuratedModByFilename("UI Remastered v1.0F.fbmod", boot.mods)?.id,
+    "ui-remastered"
+  );
+  assert.equal(
+    matchCuratedModByFilename("pvz-gw1-graveyard-ops-v1.1.7z", boot.mods)?.id,
+    "pvz-gw1-graveyard-ops"
+  );
+  assert.equal(matchCuratedModByFilename("CompletelyCustomCommunityMod.fbmod", boot.mods), null);
 });
 
 test("evaluateGuardrails flags MP-Lock critical risk on Official EA and conflicts cleanly", () => {
-  // GardenGate Co-op has gw2-abilities-in-gw1 enabled; testing it against official_ea triggers critical finding
   const findings = mockBackend.evaluateGuardrails("official_ea", "gardengate-coop");
   assert.ok(findings.some((f) => f.severity === "critical" && f.affected_mod_ids.includes("gw2-abilities-in-gw1")));
 
-  // Enable Fresh-Bloom alongside Night Maps in cypress-host to verify lighting conflict detection
   mockBackend.toggleProfileMod("cypress-host", "fresh-bloom", true);
   const conflictFindings = mockBackend.evaluateGuardrails("cypress", "cypress-host");
   assert.ok(
@@ -65,7 +86,6 @@ test("evaluateGuardrails flags MP-Lock critical risk on Official EA and conflict
         f.affected_mod_ids.includes("pvz-gw1-night-maps")
     )
   );
-  // Restore clean cypress-host state
   mockBackend.toggleProfileMod("cypress-host", "fresh-bloom", false);
 });
 
@@ -94,19 +114,39 @@ test("offline presets use verified GW1 _pvz/Levels paths and GameMode inclusion 
   }
 });
 
-test("collectAutoSetupAssetIds includes staged tools and mods while skipping pending_staging", () => {
+test("collectAutoSetupAssetIds skips bundled and external_nexus entries while including staged auto_on_setup assets", () => {
   const boot = mockBackend.getBootstrap();
   assert.equal(boot.config.auto_restart_ea_service_uac, false);
-  assert.ok(boot.tools.some((t) => t.id === "frosty-gw1-sdk" && t.asset_filename === "frosty-gw1-sdk.zip"));
+  assert.ok(boot.tools.some((t) => t.id === "frosty-gw1-sdk" && t.download_policy === "bundled"));
 
+  // Default bundled + external_nexus setup requires zero remote auto-setup fetches
+  assert.deepEqual(collectAutoSetupAssetIds(boot.mods, boot.tools), []);
+
+  // Synthetic auto_on_setup entries with real SHA-256 hashes are still selected
   const mods = boot.mods.map((m) =>
-    m.id === "gw1-faster-loading" ? { ...m, installed: false } : m
+    m.id === "gw1-faster-loading"
+      ? { ...m, installed: false, download_policy: "auto_on_setup" }
+      : m
   );
   const tools = boot.tools.map((t) =>
-    t.id === "frosty-gw1-sdk" ? { ...t, installed: false, sha256: "a".repeat(64) } : t
+    t.id === "gardengate-gw1"
+      ? { ...t, installed: false, download_policy: "auto_on_setup" }
+      : t
   );
-  const ids = collectAutoSetupAssetIds(mods, tools);
-  assert.deepEqual(ids, ["frosty-gw1-sdk", "gw1-faster-loading"]);
+  assert.deepEqual(collectAutoSetupAssetIds(mods, tools), ["gardengate-gw1", "gw1-faster-loading"]);
+});
+
+test("scanDownloadsForMods matches heavy curated card in place without creating duplicates", async () => {
+  const before = mockBackend.getBootstrap();
+  const initialCount = before.mods.length;
+  const matched = await mockBackend.scanDownloadsForMods("fresh-bloom");
+  assert.equal(matched.length, 1);
+  assert.equal(matched[0].id, "fresh-bloom");
+  assert.equal(matched[0].installed, true);
+
+  const after = mockBackend.getBootstrap();
+  assert.equal(after.mods.length, initialCount);
+  assert.equal(after.mods.find((m) => m.id === "fresh-bloom")?.installed, true);
 });
 
 test("shouldShowLkgRollbackBanner triggers on early or abnormal exit when LKG exists", () => {

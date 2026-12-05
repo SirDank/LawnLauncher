@@ -122,6 +122,7 @@ pub fn prepare_launch_plan(
                 pinned_hashes
                     .get("PvZ-GW-Map-Loader.dll")
                     .map(String::as_str),
+                true,
             )?;
             companions.push(CompanionDllSpec {
                 id: "pvz-gw-map-loader".into(),
@@ -139,6 +140,7 @@ pub fn prepare_launch_plan(
                     expected_sha256: resolve_verified_tool_sha256(
                         &cam,
                         pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
+                        false,
                     )?,
                     load_timing: LoadTiming::Immediate,
                     delay_ms: 0,
@@ -202,6 +204,7 @@ pub fn prepare_launch_plan(
                         pinned_hashes
                             .get("PvZ-GW-Map-Loader.dll")
                             .map(String::as_str),
+                        false,
                     )?,
                     load_timing: LoadTiming::DelayedMs,
                     delay_ms: 2500,
@@ -216,6 +219,7 @@ pub fn prepare_launch_plan(
                     expected_sha256: resolve_verified_tool_sha256(
                         &cam,
                         pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
+                        false,
                     )?,
                     load_timing: LoadTiming::Immediate,
                     delay_ms: 0,
@@ -238,6 +242,7 @@ pub fn prepare_launch_plan(
                     expected_sha256: resolve_verified_tool_sha256(
                         &dll_path,
                         pinned_hashes.get(dll_name).map(String::as_str),
+                        true,
                     )?,
                     role: format!("{:?}", srv.role).to_ascii_lowercase(),
                     target_ip: srv.target_ip.clone(),
@@ -362,8 +367,8 @@ pub fn execute_launch_plan(
 
     // On Official EA launches, EA App DRM often intercepts the initial process and relaunches
     // PVZ.Main_Win64_Retail.exe asynchronously under EADesktop. Wait for the relaunched instance
-    // so HKCU\Environment\GAME_DATA_DIR is not wiped before GW1 boots.
-    if plan.mode == LaunchMode::OfficialEa && started.elapsed().as_secs() < 15 {
+    // (or any still-running GW1 process) so HKCU\Environment\GAME_DATA_DIR is not wiped prematurely.
+    if plan.mode == LaunchMode::OfficialEa && started.elapsed().as_secs() < 30 {
         wait_for_ea_relaunched_gw1_exit();
     }
 
@@ -419,24 +424,32 @@ fn load_pinned_tool_hashes(manifest_path: &Path) -> std::collections::HashMap<St
 }
 
 /// Uses the manifest-pinned SHA-256 when available and verifies the on-disk DLL against it
-/// before staging `launch_manifest.json` (refusing tampered binaries). Falls back to hashing
-/// the local binary only when the manifest entry is still in `pending_staging`.
-fn resolve_verified_tool_sha256(path: &Path, pinned_sha: Option<&str>) -> Result<String> {
+/// before staging `launch_manifest.json` (refusing tampered binaries). Fails fast with
+/// `LauncherError::MissingTool` when a required tool DLL is not present on disk.
+fn resolve_verified_tool_sha256(
+    path: &Path,
+    pinned_sha: Option<&str>,
+    required: bool,
+) -> Result<String> {
+    if !path.is_file() {
+        if required {
+            return Err(LauncherError::MissingTool(path.display().to_string()));
+        }
+        return Ok(pinned_sha.unwrap_or("pending_staging").to_string());
+    }
+    let actual = sha256_file(path)?;
     if let Some(expected) = pinned_sha {
-        if path.is_file() {
-            let actual = sha256_file(path)?;
-            if !actual.eq_ignore_ascii_case(expected) {
-                return Err(LauncherError::Process(format!(
-                    "integrity mismatch for {} (expected {}, got {})",
-                    path.display(),
-                    expected,
-                    actual
-                )));
-            }
+        if !actual.eq_ignore_ascii_case(expected) {
+            return Err(LauncherError::Process(format!(
+                "integrity mismatch for {} (expected {}, got {})",
+                path.display(),
+                expected,
+                actual
+            )));
         }
         return Ok(expected.to_string());
     }
-    Ok(sha256_file(path).unwrap_or_else(|_| "pending_staging".to_string()))
+    Ok(actual)
 }
 
 #[cfg(windows)]

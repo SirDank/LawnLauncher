@@ -65,6 +65,7 @@ impl StateStore {
                 local_import INTEGER NOT NULL DEFAULT 0,
                 opt_in_mutator INTEGER NOT NULL DEFAULT 0,
                 description TEXT NOT NULL DEFAULT '',
+                external_url TEXT,
                 guardrails_json TEXT NOT NULL DEFAULT '{}',
                 touched_assets_json TEXT NOT NULL DEFAULT '[]'
             );
@@ -101,6 +102,10 @@ impl StateStore {
             );
             "#,
         )?;
+        // Idempotent migration for existing portable SQLite databases created before external_url
+        let _ = self
+            .conn
+            .execute("ALTER TABLE mods ADD COLUMN external_url TEXT", []);
         Ok(())
     }
 
@@ -145,8 +150,8 @@ impl StateStore {
             INSERT INTO mods (
                 id, name, version, tier, category, format, fbmod_version, source_relpath,
                 size_bytes, sha256, download_policy, installed, local_import, opt_in_mutator,
-                description, guardrails_json, touched_assets_json
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                description, external_url, guardrails_json, touched_assets_json
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 version = excluded.version,
@@ -155,13 +160,20 @@ impl StateStore {
                 format = excluded.format,
                 fbmod_version = COALESCE(excluded.fbmod_version, mods.fbmod_version),
                 source_relpath = excluded.source_relpath,
-                size_bytes = excluded.size_bytes,
-                sha256 = excluded.sha256,
+                size_bytes = CASE
+                    WHEN excluded.size_bytes > 0 THEN excluded.size_bytes
+                    ELSE mods.size_bytes
+                END,
+                sha256 = CASE
+                    WHEN excluded.sha256 != 'pending_staging' AND excluded.sha256 != '' THEN excluded.sha256
+                    ELSE mods.sha256
+                END,
                 download_policy = excluded.download_policy,
                 installed = excluded.installed,
                 local_import = excluded.local_import,
                 opt_in_mutator = excluded.opt_in_mutator,
                 description = excluded.description,
+                external_url = COALESCE(excluded.external_url, mods.external_url),
                 guardrails_json = excluded.guardrails_json,
                 touched_assets_json = CASE
                     WHEN excluded.touched_assets_json != '[]' THEN excluded.touched_assets_json
@@ -184,6 +196,7 @@ impl StateStore {
                 i32::from(record.local_import),
                 i32::from(record.opt_in_mutator),
                 record.description,
+                record.external_url,
                 guardrails_json,
                 assets_json,
             ],
@@ -196,15 +209,15 @@ impl StateStore {
             r#"
             SELECT id, name, version, tier, category, format, fbmod_version, source_relpath,
                    size_bytes, sha256, download_policy, installed, local_import, opt_in_mutator,
-                   description, guardrails_json, touched_assets_json
+                   description, external_url, guardrails_json, touched_assets_json
             FROM mods
             ORDER BY CASE tier WHEN 'core' THEN 0 WHEN 'heavy' THEN 1 ELSE 2 END, name ASC
             "#,
         )?;
 
         let rows = stmt.query_map([], |row| {
-            let guardrails_str: String = row.get(15)?;
-            let assets_str: String = row.get(16)?;
+            let guardrails_str: String = row.get(16)?;
+            let assets_str: String = row.get(17)?;
             let guardrails: ModGuardrails =
                 serde_json::from_str(&guardrails_str).unwrap_or_default();
             let touched_assets: Vec<String> = serde_json::from_str(&assets_str).unwrap_or_default();
@@ -224,6 +237,7 @@ impl StateStore {
                 local_import: row.get::<_, i32>(12)? != 0,
                 opt_in_mutator: row.get::<_, i32>(13)? != 0,
                 description: row.get(14)?,
+                external_url: row.get(15)?,
                 guardrails,
                 touched_assets,
             })
@@ -484,6 +498,9 @@ mod tests {
             local_import: false,
             opt_in_mutator: false,
             description: "Faster loads".into(),
+            external_url: Some(
+                "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/1".into(),
+            ),
             guardrails: ModGuardrails::default(),
             touched_assets: vec!["ui/loading.ebx".into()],
         };

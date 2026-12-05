@@ -195,6 +195,7 @@ mod tests {
             local_import: false,
             opt_in_mutator: false,
             description: String::new(),
+            external_url: None,
             guardrails: ModGuardrails {
                 warn_in_modes: if warn_official {
                     vec![LaunchMode::OfficialEa]

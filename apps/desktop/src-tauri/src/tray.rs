@@ -48,8 +48,14 @@ pub fn create_or_show_main_window(
         return Ok(existing);
     }
 
+    let icon = app
+        .default_window_icon()
+        .map(|img| img.clone().to_owned())
+        .unwrap_or_else(fallback_tray_icon);
+
     let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("LawnLauncher")
+        .icon(icon)?
         .inner_size(1200.0, 780.0)
         .min_inner_size(960.0, 640.0)
         .resizable(true)
@@ -91,35 +97,12 @@ pub fn restore_webview_from_tray(app: &AppHandle) {
     }
 }
 
-/// Generates a crisp 32x32 RGBA LawnLauncher green badge fallback icon so Windows system tray
-/// always displays an icon even when `"bundle": { "active": false }` has no bundle icon list.
+/// Embedded 32x32 RGBA LawnLauncher lawnmower emblem (generated from `logo.svg`) so both the
+/// Windows system tray and main window taskbar icon render cleanly even when
+/// `"bundle": { "active": false }` omits bundle icon lists.
 fn fallback_tray_icon() -> Image<'static> {
-    const SIZE: usize = 32;
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let idx = (y * SIZE + x) * 4;
-            let dx = (x as f32) - 15.5;
-            let dy = (y as f32) - 15.5;
-            let dist = (dx * dx + dy * dy).sqrt();
-            if dist <= 13.5 {
-                // Lawn green disc with bright leaf highlight center
-                let is_leaf = (dx + dy).abs() < 4.5 && dist < 8.5;
-                if is_leaf {
-                    rgba[idx] = 235;
-                    rgba[idx + 1] = 255;
-                    rgba[idx + 2] = 235;
-                    rgba[idx + 3] = 255;
-                } else {
-                    rgba[idx] = 16;
-                    rgba[idx + 1] = 124;
-                    rgba[idx + 2] = 16;
-                    rgba[idx + 3] = 255;
-                }
-            }
-        }
-    }
-    Image::new_owned(rgba, SIZE as u32, SIZE as u32)
+    const ICON_RGBA: &[u8] = include_bytes!("../icons/tray_32x32.rgba");
+    Image::new_owned(ICON_RGBA.to_vec(), 32, 32)
 }
 
 pub fn init_system_tray(app: &AppHandle) -> tauri::Result<()> {
