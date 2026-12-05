@@ -165,6 +165,7 @@ pub fn stage_app_update_zip(paths: &PortablePaths, verified_zip: &Path) -> Resul
 
     let file = File::open(verified_zip)?;
     let mut archive = ZipArchive::new(file)?;
+    archive.validate_header_consistency()?;
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;

@@ -135,6 +135,7 @@ fn extract_fbmods_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathB
     fs::create_dir_all(dest_dir)?;
     let file = File::open(zip_path)?;
     let mut archive = ZipArchive::new(file)?;
+    archive.validate_header_consistency()?;
     let mut out_files = Vec::new();
     let mut total_written: u64 = 0;
 

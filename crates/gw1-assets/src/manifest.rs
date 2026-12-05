@@ -22,8 +22,12 @@ pub const VALID_REDISTRIBUTION_STATUSES: &[&str] = &[
     "prohibited",
 ];
 
-pub const ALLOWED_FOR_HOSTING_STATUSES: &[&str] =
-    &["permitted", "open_source_gpl3", "open_source_mit", "author_granted"];
+pub const ALLOWED_FOR_HOSTING_STATUSES: &[&str] = &[
+    "permitted",
+    "open_source_gpl3",
+    "open_source_mit",
+    "author_granted",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RedistributionMetadata {
