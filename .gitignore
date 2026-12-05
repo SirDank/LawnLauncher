@@ -22,7 +22,7 @@ dist/
 data/
 mods/
 tools/
-profiles/
+/profiles/
 runtime/
 ModData/
 launch_manifest.json
