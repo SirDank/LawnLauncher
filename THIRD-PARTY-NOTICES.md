@@ -16,12 +16,12 @@ LawnLauncher ships zero third-party game-hooking DLLs, Frosty SDK assemblies, or
 
 2. **GardenGate (`nocss42/GardenGate`) (Gate B-4 / V-04)**
    - Upstream license: **GNU General Public License v3.0 (`GPL-3.0`)**.
-   - Upstream source: `https://github.com/nocss42/GardenGate` (exact commit/tag recorded in `mods-manifest.json` upon staging).
+   - Upstream release: `1.2.3` (`https://github.com/nocss42/GardenGate/releases/tag/1.2.3`, commit `fca8a98799321176b367dce0e4751476344e748e`), `dinput8.dll` staged as `GardenGate_GW1-1.2.3.dll` (`427,520` bytes, SHA-256 `8f1bdff893eef2ce23706f16bc5ea2d8c2e37b2768998cd0c5fdb61b1fa26842`).
    - Integration & redistribution boundary: LawnLauncher does not bundle `GardenGate_GW1.dll` in the signed app ZIP. Any `mod-assets` redistribution of `GardenGate_GW1.dll` must preserve upstream copyright notices, include the GPL-3.0 license text, and link directly to the corresponding upstream commit/source archive.
 
 3. **Cypress (`PvZ-Cypress/Cypress` & `PvZ-Cypress/Launcher`) (Gate B-4 / V-05)**
    - Upstream license: **GNU General Public License v3.0 (`GPL-3.0`)**.
-   - Upstream source: `https://github.com/PvZ-Cypress/Cypress` (exact commit/tag recorded in `mods-manifest.json` upon staging; note upstream `TOS.md` and EA-auth policy apply to Cypress usage).
+   - Upstream release: `2.1.3` (`https://github.com/PvZ-Cypress/Cypress/releases/tag/2.1.3`; note upstream `TOS.md` and EA-auth policy apply to Cypress usage), `cypress_GW1.dll` staged as `Cypress_GW1-2.1.3.dll` (`1,636,352` bytes, SHA-256 `84b82e38bfca8d627f64a154bec07f38e1ae06030d5013c3233d142b282acc7b`).
    - Integration & redistribution boundary: LawnLauncher does not bundle `Cypress_GW1.dll` in the signed app ZIP. Any `mod-assets` redistribution of `Cypress_GW1.dll` must preserve upstream copyright notices, include the GPL-3.0 license text, and link directly to the corresponding upstream commit/source archive.
 
 4. **PvZ-GW-Map-Loader (`natv1337/PvZ-GW-Map-Loader`) (Gate B-2 / V-02)**

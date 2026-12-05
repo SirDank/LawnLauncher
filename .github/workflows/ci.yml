@@ -9,10 +9,17 @@ permissions:
   contents: read
 
 jobs:
-  gates:
+  ci:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Grant Workspace Access for Unelevated WebView2 Smoke Test
+        shell: pwsh
+        run: |
+          icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" /Q
+          $npmCache = Join-Path $env:LOCALAPPDATA 'npm-cache'
+          New-Item -ItemType Directory -Force -Path $npmCache | Out-Null
+          icacls $npmCache /grant "Everyone:(OI)(CI)F" /Q
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -20,6 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest, cargo-deny
@@ -31,41 +39,68 @@ jobs:
         run: npm ci
       - name: Run Unified Quality Gates
         run: cargo xtask ci
-
-  e2e-portable-smoke:
-    needs: gates
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-        with:
-          save-if: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: "npm"
-      - name: Install Frontend Dependencies
-        run: npm ci
-      - name: Cache msedgedriver-tool & tauri-driver
+      - name: Cache tauri-driver
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cargo/bin/msedgedriver-tool.exe
-            ~/.cargo/bin/tauri-driver.exe
-          key: ${{ runner.os }}-e2e-tools-v1
-      - name: Install msedgedriver & tauri-driver
+          path: ~/.cargo/bin/tauri-driver.exe
+          key: ${{ runner.os }}-tauri-driver-v1
+      - name: Install WebView2 Driver, tauri-driver & gsudo
         shell: pwsh
         run: |
-          if (-not (Test-Path "$HOME\.cargo\bin\msedgedriver-tool.exe")) {
-            cargo install --git https://github.com/chippers/msedgedriver-tool --locked
+          $ProgressPreference = 'SilentlyContinue'
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $getWv2Version = {
+            @(
+              "HKLM:\SOFTWARE\WOW6432Node\$client",
+              "HKLM:\SOFTWARE\$client",
+              "HKCU:\SOFTWARE\WOW6432Node\$client",
+              "HKCU:\SOFTWARE\$client"
+            ) | ForEach-Object { (Get-ItemProperty -Path $_ -ErrorAction SilentlyContinue).pv } |
+              Where-Object { $_ } |
+              Select-Object -First 1
           }
-          & "$HOME\.cargo\bin\msedgedriver-tool.exe"
-          "$PWD" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $version = & $getWv2Version
+          if (-not $version) {
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            Start-Process -FilePath $setup -ArgumentList '/silent', '/install' -Wait
+            $version = & $getWv2Version
+          }
+          if (-not $version) { throw 'No WebView2 runtime found in registry' }
+          $driverDir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
+          New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$driverDir\edgedriver.zip"
+          Expand-Archive "$driverDir\edgedriver.zip" -DestinationPath $driverDir -Force
+          Write-Host "WebView2 $version; $(& "$driverDir\msedgedriver.exe" --version)"
+          $driverDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           if (-not (Test-Path "$HOME\.cargo\bin\tauri-driver.exe")) {
             cargo install tauri-driver --locked
           }
-      - name: Build Portable Release (--no-bundle) & Run Isolation Smoke Test
-        run: cargo xtask verify-portable-isolation
+          if (-not (Get-Command gsudo -ErrorAction SilentlyContinue)) {
+            winget install gerardog.gsudo --accept-source-agreements --accept-package-agreements
+          }
+      - name: Package Portable Smoke Build (--no-bundle)
+        run: cargo xtask package-portable --tag smoke
+      - name: Run Unelevated Portable Isolation Smoke Test
+        shell: pwsh
+        run: |
+          $gsudo = (Get-Command gsudo -ErrorAction SilentlyContinue).Source
+          if (-not $gsudo) {
+            $gsudo = @(
+              "$env:ProgramFiles\gsudo\Current\gsudo.exe",
+              "$env:ProgramFiles\gsudo\gsudo.exe",
+              "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $gsudo) { throw 'gsudo executable not found after installation' }
+          # WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS when elevated (runneradmin / wry#1782);
+          # running WDIO at Medium integrity lets tauri-driver + msedgedriver attach cleanly.
+          & $gsudo --integrity Medium "$PWD\target\debug\xtask.exe" verify-portable-isolation --skip-package
+      - name: Upload Portable CI Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lawnlauncher-ci-win64-portable-${{ github.run_number }}
+          path: |
+            dist/lawnlauncher-smoke-win64-portable.zip
+            dist/SHA256SUMS.txt
+          retention-days: 14

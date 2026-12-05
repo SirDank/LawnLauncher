@@ -30,7 +30,10 @@ fn main() -> Result<()> {
             let tag = flag_value(&args, "--tag").unwrap_or_else(|| "dev".to_string());
             package_portable(&root, &tag)
         }
-        "verify-portable-isolation" => verify_portable_isolation(&root),
+        "verify-portable-isolation" => {
+            let skip_package = args.iter().any(|a| a == "--skip-package");
+            verify_portable_isolation(&root, skip_package)
+        }
         "gen-manifest" => {
             let check_only = args.iter().any(|a| a == "--check-only");
             let staged_dir = flag_value(&args, "--staged-dir").map(PathBuf::from);
@@ -42,7 +45,7 @@ fn main() -> Result<()> {
                  - cargo xtask ci\n\
                  - cargo xtask build-sidecars\n\
                  - cargo xtask package-portable --tag <vX.Y.Z>\n\
-                 - cargo xtask verify-portable-isolation\n\
+                 - cargo xtask verify-portable-isolation [--skip-package]\n\
                  - cargo xtask gen-manifest [--staged-dir <dir>] [--check-only]"
             );
             Ok(())
@@ -342,8 +345,10 @@ fn package_portable(root: &Path, tag: &str) -> Result<()> {
     Ok(())
 }
 
-fn verify_portable_isolation(root: &Path) -> Result<()> {
-    package_portable(root, "smoke")?;
+fn verify_portable_isolation(root: &Path, skip_package: bool) -> Result<()> {
+    if !skip_package {
+        package_portable(root, "smoke")?;
+    }
     let wdio_conf = root
         .join("apps")
         .join("desktop")

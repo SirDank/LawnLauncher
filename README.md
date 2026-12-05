@@ -26,6 +26,7 @@ Portable, Windows-native mod manager, offline AI bot launcher, and private-serve
 ## Project Documentation
 
 - **[docs/DECISIONS.md](docs/DECISIONS.md)** — Authoritative locked decisions, verified `.fbmod` fixtures, and handoff spec
+- **[docs/SIGNING.md](docs/SIGNING.md)** — SignPath Foundation scope, post-signing `SHA256SUMS.txt` regeneration, and Microsoft WDSI submission guide
 - **[docs/research/gemini-neon-deep-research.txt](docs/research/gemini-neon-deep-research.txt)** — Primary architecture, crate map, Antigravity context pyramid, and CI blueprint
 - **[docs/research/chat-gpt-deep-research-report.md](docs/research/chat-gpt-deep-research-report.md)** — Companion engineering summary
 
