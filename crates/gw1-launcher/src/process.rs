@@ -13,8 +13,8 @@ use crate::{LauncherError, Result};
 use gw1_core::config::AppConfig;
 use gw1_core::hash::sha256_file;
 use gw1_core::models::{
-    CompanionDllSpec, LaunchManifest, LaunchMode, LoadTiming, ProxyStatusReport,
-    ServerBackendKind, ServerBackendSpec, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
+    CompanionDllSpec, LaunchManifest, LaunchMode, LoadTiming, ProxyStatusReport, ServerBackendKind,
+    ServerBackendSpec, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
 };
 use gw1_core::paths::PortablePaths;
 use gw1_core::{GW1_EXE_NAME, LKG_STABILITY_SECS};

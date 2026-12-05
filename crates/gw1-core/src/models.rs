@@ -280,8 +280,10 @@ mod tests {
 
     #[test]
     fn launch_manifest_schema_parity_between_core_and_proxy() {
-        assert_eq!(LAUNCH_MANIFEST_FILENAME, proxy_manifest::LAUNCH_MANIFEST_FILENAME);
-        assert_eq!(PROXY_STATUS_FILENAME, proxy_manifest::PROXY_STATUS_FILENAME);
+        let proxy_launch_name = proxy_manifest::LAUNCH_MANIFEST_FILENAME;
+        let proxy_status_name = proxy_manifest::PROXY_STATUS_FILENAME;
+        assert_eq!(LAUNCH_MANIFEST_FILENAME, proxy_launch_name);
+        assert_eq!(PROXY_STATUS_FILENAME, proxy_status_name);
 
         let proxy_doc = proxy_manifest::LaunchManifest {
             schema_version: 1,
