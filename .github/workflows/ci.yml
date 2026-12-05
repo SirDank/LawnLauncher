@@ -76,7 +76,7 @@ jobs:
           if (-not (Test-Path "$HOME\.cargo\bin\tauri-driver.exe")) {
             cargo install tauri-driver --locked
           }
-          if (-not (Get-Command gsudo -ErrorAction SilentlyContinue)) {
+          if (-not (Get-Command gsudo.exe -CommandType Application -ErrorAction SilentlyContinue)) {
             winget install gerardog.gsudo --accept-source-agreements --accept-package-agreements
           }
       - name: Package Portable Smoke Build (--no-bundle)
@@ -84,13 +84,17 @@ jobs:
       - name: Run Unelevated Portable Isolation Smoke Test
         shell: pwsh
         run: |
-          $gsudo = (Get-Command gsudo -ErrorAction SilentlyContinue).Source
-          if (-not $gsudo) {
+          $gsudo = (Get-Command gsudo.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          if (-not $gsudo -or -not (Test-Path -LiteralPath $gsudo -PathType Leaf)) {
             $gsudo = @(
               "$env:ProgramFiles\gsudo\Current\gsudo.exe",
               "$env:ProgramFiles\gsudo\gsudo.exe",
               "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe"
-            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+            ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          }
+          if (-not $gsudo) {
+            $gsudo = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Filter "gsudo.exe" -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
           }
           if (-not $gsudo) { throw 'gsudo executable not found after installation' }
           # WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS when elevated (runneradmin / wry#1782);
