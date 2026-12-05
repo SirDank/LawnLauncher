@@ -20,8 +20,6 @@ pub enum LauncherError {
     Core(#[from] gw1_core::CoreError),
     #[error("frosty bridge error: {0}")]
     Frosty(#[from] gw1_frosty_bridge::FrostyBridgeError),
-    #[error("proxy manifest error: {0}")]
-    Proxy(#[from] gw1_dinput8_proxy::ProxyError),
     #[error("zip error: {0}")]
     Zip(#[from] zip::result::ZipError),
     #[error("gw1 installation not configured or missing PVZ.Main_Win64_Retail.exe: {0}")]

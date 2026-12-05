@@ -1382,7 +1382,6 @@ name = "gw1-launcher"
 version = "0.1.0"
 dependencies = [
  "gw1-core",
- "gw1-dinput8-proxy",
  "gw1-frosty-bridge",
  "serde",
  "serde_json",

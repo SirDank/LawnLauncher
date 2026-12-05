@@ -5,8 +5,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::Result;
-use gw1_core::models::LaunchMode;
-use gw1_dinput8_proxy::LAUNCH_MANIFEST_FILENAME;
+use gw1_core::models::{LaunchMode, LAUNCH_MANIFEST_FILENAME};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};

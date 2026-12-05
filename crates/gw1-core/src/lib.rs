@@ -9,6 +9,11 @@ pub mod hash;
 pub mod models;
 pub mod paths;
 
+#[cfg(test)]
+#[path = "../../gw1-dinput8-proxy/src/manifest.rs"]
+#[allow(dead_code)]
+pub(crate) mod proxy_manifest;
+
 use thiserror::Error;
 
 pub const LKG_STABILITY_SECS: u64 = 45;
@@ -30,6 +35,8 @@ pub enum CoreError {
     TomlSer(#[from] toml::ser::Error),
     #[error("entity not found: {0}")]
     NotFound(String),
+    #[error("invalid launch manifest: {0}")]
+    InvalidManifest(String),
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;

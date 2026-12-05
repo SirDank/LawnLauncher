@@ -12,13 +12,12 @@ use crate::session_guard::{
 use crate::{LauncherError, Result};
 use gw1_core::config::AppConfig;
 use gw1_core::hash::sha256_file;
-use gw1_core::models::{LaunchMode, ProxyStatusReport};
+use gw1_core::models::{
+    CompanionDllSpec, LaunchManifest, LaunchMode, LoadTiming, ProxyStatusReport,
+    ServerBackendKind, ServerBackendSpec, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
+};
 use gw1_core::paths::PortablePaths;
 use gw1_core::{GW1_EXE_NAME, LKG_STABILITY_SECS};
-use gw1_dinput8_proxy::{
-    CompanionDllSpec, LaunchManifest, LoadTiming, ServerBackendKind, ServerBackendSpec,
-    LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
-};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -562,78 +561,5 @@ mod tests {
             manifest.server_backend.unwrap().kind,
             ServerBackendKind::Cypress
         );
-    }
-
-    #[test]
-    fn launch_manifest_schema_parity_between_core_and_proxy() {
-        let proxy_manifest = LaunchManifest {
-            schema_version: 1,
-            session_id: "parity-001".into(),
-            mode: "gardengate".into(),
-            log_path: "data/logs/dinput8-proxy.log".into(),
-            server_backend: Some(ServerBackendSpec {
-                kind: ServerBackendKind::Gardengate,
-                dll_path: "tools/GardenGate_GW1.dll".into(),
-                expected_sha256: "a".repeat(64),
-                role: "direct_ip".into(),
-                target_ip: "127.0.0.1".into(),
-                port: 25200,
-                config_path: None,
-            }),
-            companions: vec![CompanionDllSpec {
-                id: "pvz-gw-map-loader".into(),
-                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
-                expected_sha256: "b".repeat(64),
-                load_timing: LoadTiming::DelayedMs,
-                delay_ms: 2500,
-                required: true,
-            }],
-        };
-
-        let core_manifest = gw1_core::models::LaunchManifest {
-            schema_version: 1,
-            session_id: "parity-001".into(),
-            mode: "gardengate".into(),
-            log_path: "data/logs/dinput8-proxy.log".into(),
-            server_backend: Some(gw1_core::models::ServerBackendSpec {
-                kind: gw1_core::models::ServerBackendKind::Gardengate,
-                dll_path: "tools/GardenGate_GW1.dll".into(),
-                expected_sha256: "a".repeat(64),
-                role: "direct_ip".into(),
-                target_ip: "127.0.0.1".into(),
-                port: 25200,
-                config_path: None,
-            }),
-            companions: vec![gw1_core::models::CompanionDllSpec {
-                id: "pvz-gw-map-loader".into(),
-                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
-                expected_sha256: "b".repeat(64),
-                load_timing: gw1_core::models::LoadTiming::DelayedMs,
-                delay_ms: 2500,
-                required: true,
-            }],
-        };
-
-        let proxy_val = serde_json::to_value(&proxy_manifest).unwrap();
-        let core_val = serde_json::to_value(&core_manifest).unwrap();
-        assert_eq!(proxy_val, core_val);
-
-        // Also assert proxy_status report parity
-        let proxy_report = gw1_dinput8_proxy::ProxyStatusReport {
-            session_id: "parity-001".into(),
-            mode: "gardengate".into(),
-            ok: false,
-            failures: vec![gw1_dinput8_proxy::ProxyDllFailure {
-                id: "pvz-gw-map-loader".into(),
-                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
-                reason: "sha256_mismatch".into(),
-                required: true,
-            }],
-        };
-        let core_report: ProxyStatusReport =
-            serde_json::from_value(serde_json::to_value(&proxy_report).unwrap()).unwrap();
-        assert_eq!(core_report.session_id, "parity-001");
-        assert!(!core_report.ok);
-        assert_eq!(core_report.failures.len(), 1);
     }
 }

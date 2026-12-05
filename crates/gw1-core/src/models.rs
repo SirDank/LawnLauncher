@@ -2,6 +2,7 @@
 // Copyright (C) 2026 SirDank and LawnLauncher contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -143,6 +144,9 @@ pub struct ToolStatusRecord {
     pub installed: bool,
 }
 
+pub const LAUNCH_MANIFEST_FILENAME: &str = "launch_manifest.json";
+pub const PROXY_STATUS_FILENAME: &str = "proxy_status.json";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerBackendKind {
@@ -191,6 +195,51 @@ pub struct LaunchManifest {
     pub companions: Vec<CompanionDllSpec>,
 }
 
+impl LaunchManifest {
+    pub fn validate(&self) -> Result<()> {
+        if self.schema_version != 1 {
+            return Err(CoreError::InvalidManifest(format!(
+                "unsupported launch manifest schema version {}",
+                self.schema_version
+            )));
+        }
+        if self.mode.eq_ignore_ascii_case("official_ea") {
+            return Err(CoreError::InvalidManifest(
+                "proxy chain-loading is forbidden in official_ea mode".into(),
+            ));
+        }
+
+        // Enforce strict GardenGate XOR Cypress mutual exclusion across backend and companions
+        let mut has_gardengate = matches!(
+            self.server_backend.as_ref().map(|b| b.kind),
+            Some(ServerBackendKind::Gardengate)
+        );
+        let mut has_cypress = matches!(
+            self.server_backend.as_ref().map(|b| b.kind),
+            Some(ServerBackendKind::Cypress)
+        );
+
+        for companion in &self.companions {
+            let lower_id = companion.id.to_ascii_lowercase();
+            let lower_path = companion.dll_path.to_ascii_lowercase();
+            if lower_id.contains("gardengate") || lower_path.contains("gardengate") {
+                has_gardengate = true;
+            }
+            if lower_id.contains("cypress") || lower_path.contains("cypress") {
+                has_cypress = true;
+            }
+        }
+
+        if has_gardengate && has_cypress {
+            return Err(CoreError::InvalidManifest(
+                "GardenGate and Cypress cannot be loaded in the same GW1 session".into(),
+            ));
+        }
+
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProxyDllFailure {
     pub id: String,
@@ -221,5 +270,87 @@ impl Default for ModeProfileBindings {
         map.insert(LaunchMode::Gardengate, "gardengate-coop".to_string());
         map.insert(LaunchMode::Cypress, "cypress-host".to_string());
         Self { map }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proxy_manifest;
+
+    #[test]
+    fn launch_manifest_schema_parity_between_core_and_proxy() {
+        assert_eq!(LAUNCH_MANIFEST_FILENAME, proxy_manifest::LAUNCH_MANIFEST_FILENAME);
+        assert_eq!(PROXY_STATUS_FILENAME, proxy_manifest::PROXY_STATUS_FILENAME);
+
+        let proxy_doc = proxy_manifest::LaunchManifest {
+            schema_version: 1,
+            session_id: "parity-001".into(),
+            mode: "gardengate".into(),
+            log_path: "data/logs/dinput8-proxy.log".into(),
+            server_backend: Some(proxy_manifest::ServerBackendSpec {
+                kind: proxy_manifest::ServerBackendKind::Gardengate,
+                dll_path: "tools/GardenGate_GW1.dll".into(),
+                expected_sha256: "a".repeat(64),
+                role: "direct_ip".into(),
+                target_ip: "127.0.0.1".into(),
+                port: 25200,
+                config_path: None,
+            }),
+            companions: vec![proxy_manifest::CompanionDllSpec {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
+                expected_sha256: "b".repeat(64),
+                load_timing: proxy_manifest::LoadTiming::DelayedMs,
+                delay_ms: 2500,
+                required: true,
+            }],
+        };
+
+        let core_manifest = LaunchManifest {
+            schema_version: 1,
+            session_id: "parity-001".into(),
+            mode: "gardengate".into(),
+            log_path: "data/logs/dinput8-proxy.log".into(),
+            server_backend: Some(ServerBackendSpec {
+                kind: ServerBackendKind::Gardengate,
+                dll_path: "tools/GardenGate_GW1.dll".into(),
+                expected_sha256: "a".repeat(64),
+                role: "direct_ip".into(),
+                target_ip: "127.0.0.1".into(),
+                port: 25200,
+                config_path: None,
+            }),
+            companions: vec![CompanionDllSpec {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
+                expected_sha256: "b".repeat(64),
+                load_timing: LoadTiming::DelayedMs,
+                delay_ms: 2500,
+                required: true,
+            }],
+        };
+
+        let proxy_val = serde_json::to_value(&proxy_doc).unwrap();
+        let core_val = serde_json::to_value(&core_manifest).unwrap();
+        assert_eq!(proxy_val, core_val);
+        assert!(core_manifest.validate().is_ok());
+
+        let proxy_report = proxy_manifest::ProxyStatusReport {
+            session_id: "parity-001".into(),
+            mode: "gardengate".into(),
+            ok: false,
+            failures: vec![proxy_manifest::ProxyDllFailure {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
+                reason: "sha256_mismatch".into(),
+                required: true,
+            }],
+        };
+        let core_report: ProxyStatusReport =
+            serde_json::from_value(serde_json::to_value(&proxy_report).unwrap()).unwrap();
+        assert_eq!(core_report.session_id, "parity-001");
+        assert!(!core_report.ok);
+        assert_eq!(core_report.failures.len(), 1);
     }
 }

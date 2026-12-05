@@ -23,6 +23,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
       - name: Validate Asset Sizes (< 2,000,000,000 bytes) & Generate Manifest Checksums
         env:
           STAGED_DIR: ${{ inputs.staged_dir }}

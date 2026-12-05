@@ -49,12 +49,23 @@ jobs:
           cache: "npm"
       - name: Install Frontend Dependencies
         run: npm ci
+      - name: Cache msedgedriver-tool & tauri-driver
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/msedgedriver-tool.exe
+            ~/.cargo/bin/tauri-driver.exe
+          key: ${{ runner.os }}-e2e-tools-v1
       - name: Install msedgedriver & tauri-driver
         shell: pwsh
         run: |
-          cargo install --git https://github.com/chippers/msedgedriver-tool --locked
+          if (-not (Test-Path "$HOME\.cargo\bin\msedgedriver-tool.exe")) {
+            cargo install --git https://github.com/chippers/msedgedriver-tool --locked
+          }
           & "$HOME\.cargo\bin\msedgedriver-tool.exe"
           "$PWD" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          cargo install tauri-driver --locked
+          if (-not (Test-Path "$HOME\.cargo\bin\tauri-driver.exe")) {
+            cargo install tauri-driver --locked
+          }
       - name: Build Portable Release (--no-bundle) & Run Isolation Smoke Test
         run: cargo xtask verify-portable-isolation

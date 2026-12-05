@@ -10,7 +10,7 @@ pub use manifest::{
     ServerBackendSpec, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
 };
 
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 mod win32_proxy {
     use crate::manifest::{
         verify_dll_digest, write_proxy_status_report, LaunchManifest, LoadTiming, ProxyDllFailure,

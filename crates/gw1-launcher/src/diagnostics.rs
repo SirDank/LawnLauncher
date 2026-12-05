@@ -8,6 +8,7 @@ use crate::session_guard::{
 };
 use crate::Result;
 use gw1_core::config::AppConfig;
+use gw1_core::models::PROXY_STATUS_FILENAME;
 use gw1_core::paths::PortablePaths;
 use gw1_frosty_bridge::{remove_junction_safe, verify_junction_capability};
 use serde::{Deserialize, Serialize};
@@ -198,9 +199,7 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
     });
 
     // 9. Last proxy DLL session status (`data/logs/proxy_status.json`)
-    let proxy_status_path = paths
-        .logs_dir
-        .join(gw1_dinput8_proxy::PROXY_STATUS_FILENAME);
+    let proxy_status_path = paths.logs_dir.join(PROXY_STATUS_FILENAME);
     if let Ok(raw) = fs::read_to_string(&proxy_status_path) {
         if let Ok(report) = serde_json::from_str::<gw1_core::models::ProxyStatusReport>(&raw) {
             if !report.ok && !report.failures.is_empty() {
@@ -267,7 +266,7 @@ pub fn export_diagnostics_zip(
         "lawnlauncher.log",
         "frosty-worker.log",
         "dinput8-proxy.log",
-        gw1_dinput8_proxy::PROXY_STATUS_FILENAME,
+        PROXY_STATUS_FILENAME,
     ] {
         let log_path = paths.logs_dir.join(log_name);
         if log_path.is_file() {
