@@ -4,12 +4,13 @@
     Archive,
     CheckCircle2,
     Copy,
+    Download,
     History,
     RefreshCw,
     RotateCcw,
     XCircle
   } from "lucide-svelte";
-  import { formatDuration } from "../lib/rules";
+  import { formatDuration, formatShortSha } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
 
   let confirmingPanic = $state(false);
@@ -91,6 +92,61 @@
       </ul>
     {/if}
   </section>
+
+  <!-- Runtime Tools & Frosty SDK Inventory -->
+  {#if launcher.bootstrap && launcher.bootstrap.tools.length > 0}
+    <section
+      aria-label="Runtime tools and Frosty SDK inventory"
+      class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-3">
+        <div>
+          <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">
+            Runtime Tools &amp; Frosty SDK (<code class="mono text-[12px]">tools/</code>)
+          </h2>
+          <p class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
+            SHA-256 verified third-party DLLs and <code class="mono text-[11px]">frosty-gw1-sdk.zip</code> extracted cleanly inside your portable folder.
+          </p>
+        </div>
+        <button
+          type="button"
+          onclick={() => launcher.verifyAndFetchTools()}
+          class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
+        >
+          <Download size={13} />
+          Verify / Fetch Tools
+        </button>
+      </div>
+
+      <ul class="divide-y divide-[var(--border-control)]">
+        {#each launcher.bootstrap.tools as tool (tool.id)}
+          <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-[13px]">
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-medium text-[var(--fg-primary)]">{tool.name}</span>
+                <span class="mono text-[11px] text-[var(--fg-secondary)]">v{tool.version} · {tool.license}</span>
+              </div>
+              <div class="mono mt-0.5 text-[11px] text-[var(--fg-secondary)]">
+                {tool.install_relpath} · {formatShortSha(tool.sha256)}
+              </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5 text-[12px] font-semibold">
+              {#if tool.installed}
+                <CheckCircle2 size={14} class="text-[var(--status-nominal)]" />
+                <span class="text-[var(--status-nominal)]">Installed</span>
+              {:else if tool.sha256 === "pending_staging"}
+                <AlertTriangle size={14} class="text-[var(--fg-secondary)]" />
+                <span class="text-[var(--fg-secondary)]">Pending Staging</span>
+              {:else}
+                <AlertTriangle size={14} class="text-[var(--status-warning)]" />
+                <span class="text-[var(--status-warning)]">Missing</span>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   <!-- Recovery & Support Actions -->
   <section

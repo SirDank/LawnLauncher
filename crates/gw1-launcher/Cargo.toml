@@ -8,13 +8,13 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-chrono.workspace = true
 gw1-core = { path = "../gw1-core" }
 gw1_dinput8_proxy = { package = "gw1-dinput8-proxy", path = "../gw1-dinput8-proxy" }
 gw1-frosty-bridge = { path = "../gw1-frosty-bridge" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+time.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 zip.workspace = true

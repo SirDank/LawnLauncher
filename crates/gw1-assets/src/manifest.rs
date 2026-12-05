@@ -4,11 +4,38 @@
 
 use crate::Result;
 use gw1_core::db::StateStore;
-use gw1_core::models::{ModGuardrails, ModRecord};
+use gw1_core::models::{ModGuardrails, ModRecord, ToolStatusRecord};
 use gw1_core::paths::PortablePaths;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
+
+pub const VALID_REDISTRIBUTION_STATUSES: &[&str] = &[
+    "permitted",
+    "open_source_gpl3",
+    "open_source_mit",
+    "author_granted",
+    "pending",
+    "pending_permission",
+    "local_import_only",
+    "denied",
+    "prohibited",
+];
+
+pub const ALLOWED_FOR_HOSTING_STATUSES: &[&str] =
+    &["permitted", "open_source_gpl3", "open_source_mit", "author_granted"];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RedistributionMetadata {
+    pub source: String,
+    pub permission_status: String,
+    #[serde(default)]
+    pub evidence_url: Option<String>,
+    #[serde(default)]
+    pub checked_utc: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolAssetEntry {
@@ -22,6 +49,8 @@ pub struct ToolAssetEntry {
     pub sha256: String,
     pub download_policy: String,
     pub verification_status: String,
+    #[serde(default)]
+    pub redistribution: Option<RedistributionMetadata>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +72,8 @@ pub struct ManifestModEntry {
     pub description: String,
     pub guardrails: ModGuardrails,
     pub verification_status: String,
+    #[serde(default)]
+    pub redistribution: Option<RedistributionMetadata>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,6 +103,29 @@ impl ModsManifest {
             })
             .collect();
         format!("{base}/{encoded}")
+    }
+
+    pub fn list_tool_statuses(&self, paths: &PortablePaths) -> Vec<ToolStatusRecord> {
+        self.tools
+            .iter()
+            .map(|t| {
+                let target = paths.root.join(&t.install_relpath);
+                let installed = target.is_file() || target.is_dir();
+                ToolStatusRecord {
+                    id: t.id.clone(),
+                    name: t.name.clone(),
+                    version: t.version.clone(),
+                    license: t.license.clone(),
+                    asset_filename: t.asset_filename.clone(),
+                    install_relpath: t.install_relpath.clone(),
+                    size_bytes: t.size_bytes,
+                    sha256: t.sha256.clone(),
+                    download_policy: t.download_policy.clone(),
+                    verification_status: t.verification_status.clone(),
+                    installed,
+                }
+            })
+            .collect()
     }
 
     pub fn sync_to_store(&self, paths: &PortablePaths, store: &StateStore) -> Result<()> {

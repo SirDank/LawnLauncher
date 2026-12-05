@@ -7,10 +7,17 @@ use crate::models::{
 };
 use crate::paths::validate_profile_id;
 use crate::{CoreError, Result};
-use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 use uuid::Uuid;
+
+fn utc_now_rfc3339() -> String {
+    OffsetDateTime::now_utc()
+        .format(&Rfc3339)
+        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string())
+}
 
 pub struct StateStore {
     conn: Connection,
@@ -349,7 +356,7 @@ impl StateStore {
             id: Uuid::new_v4().to_string(),
             profile_id: profile_id.to_string(),
             mode,
-            captured_at: Utc::now().to_rfc3339(),
+            captured_at: utc_now_rfc3339(),
             session_duration_secs,
             enabled_mod_ids: enabled_mod_ids.to_vec(),
         };
@@ -448,7 +455,7 @@ impl StateStore {
             VALUES (?1, ?2, ?3)
             ON CONFLICT(profile_id) DO UPDATE SET fingerprint = excluded.fingerprint, updated_at = excluded.updated_at
             "#,
-            params![profile_id, fingerprint, Utc::now().to_rfc3339()],
+            params![profile_id, fingerprint, utc_now_rfc3339()],
         )?;
         Ok(())
     }

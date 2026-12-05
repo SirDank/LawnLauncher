@@ -16,8 +16,77 @@ import type {
   ModProfile,
   ModRecord,
   OfflineMapPreset,
-  PanicResetReport
+  PanicResetReport,
+  ToolStatusRecord
 } from "./types";
+
+const INITIAL_TOOLS: ToolStatusRecord[] = [
+  {
+    id: "frosty-gw1-sdk",
+    name: "Frosty Mod Manager GW1 Runtime SDK",
+    version: "1.0.7-gw1",
+    license: "CC-BY-NC-ND-4.0 (Upstream FrostyToolsuite; Gate B-1)",
+    asset_filename: "frosty-gw1-sdk.zip",
+    install_relpath: "tools/FrostyCore.dll",
+    size_bytes: 0,
+    sha256: "pending_staging",
+    download_policy: "auto_on_setup",
+    verification_status: "pending_staging",
+    installed: false
+  },
+  {
+    id: "gardengate-gw1",
+    name: "GardenGate GW1 Server DLL",
+    version: "1.2.3",
+    license: "GPL-3.0",
+    asset_filename: "GardenGate_GW1-1.2.3.dll",
+    install_relpath: "tools/GardenGate_GW1.dll",
+    size_bytes: 0,
+    sha256: "pending_staging",
+    download_policy: "auto_on_setup",
+    verification_status: "pending_staging",
+    installed: true
+  },
+  {
+    id: "cypress-gw1",
+    name: "Cypress GW1 Server DLL",
+    version: "2.0.0",
+    license: "GPL-3.0",
+    asset_filename: "Cypress_GW1-2.0.0.dll",
+    install_relpath: "tools/Cypress_GW1.dll",
+    size_bytes: 0,
+    sha256: "pending_staging",
+    download_policy: "auto_on_setup",
+    verification_status: "pending_staging",
+    installed: true
+  },
+  {
+    id: "pvz-gw-map-loader",
+    name: "PvZ GW1 Map Loader",
+    version: "1.1.0",
+    license: "All Rights Reserved (No Upstream LICENSE; Gate B-2)",
+    asset_filename: "PVZGardenWarfareMapLoader.v1.1.0.dll",
+    install_relpath: "tools/PvZ-GW-Map-Loader.dll",
+    size_bytes: 300032,
+    sha256: "pending_staging",
+    download_policy: "auto_on_setup",
+    verification_status: "verified_size",
+    installed: true
+  },
+  {
+    id: "gw1-cinematic-tools",
+    name: "GW1 Cinematic Tools",
+    version: "1.3",
+    license: "Custom (Gate B-3)",
+    asset_filename: "GW1-CameraTools-1.3.dll",
+    install_relpath: "tools/GW1-CameraTools.dll",
+    size_bytes: 8493465,
+    sha256: "pending_staging",
+    download_policy: "auto_on_setup",
+    verification_status: "verified_size",
+    installed: false
+  }
+];
 
 const OFFLINE_PRESETS: OfflineMapPreset[] = [
   {
@@ -534,7 +603,10 @@ class MockBackend {
   private rollbackAppAvailable = false;
   private dinputStaged = false;
   private gameDataDirClean = true;
+  private lastSessionOutcome: LaunchSessionOutcome | null = null;
+  private lastLaunchError: string | null = null;
   private mods: ModRecord[] = clone(INITIAL_MODS);
+  private tools: ToolStatusRecord[] = clone(INITIAL_TOOLS);
   private profiles: ModProfile[] = [
     {
       id: "official-safe",
@@ -580,6 +652,7 @@ class MockBackend {
     gw1_install_dir: "C:\\Program Files\\EA Games\\Plants vs Zombies Garden Warfare",
     active_mode: "offline_ai",
     official_ea_modded: false,
+    auto_restart_ea_service_uac: false,
     mode_profiles: {
       map: {
         official_ea: "official-safe",
@@ -669,10 +742,13 @@ class MockBackend {
         cleaned_paths: []
       },
       mods: this.mods,
+      tools: this.tools,
       profiles: this.profiles,
       offline_presets: OFFLINE_PRESETS,
       rollback_app_available: this.rollbackAppAvailable,
-      latest_lkg: this.lkgByProfile[activeProfile] ?? null
+      latest_lkg: this.lkgByProfile[activeProfile] ?? null,
+      last_session_outcome: this.lastSessionOutcome,
+      last_launch_error: this.lastLaunchError
     });
   }
 
@@ -776,8 +852,10 @@ class MockBackend {
     onProgress: (ev: DownloadProgress) => void
   ): Promise<void> {
     const mod = this.mods.find((m) => m.id === assetId);
-    const total = mod?.size_bytes || 186272419;
-    const filename = mod?.source_relpath.split("/").pop() ?? `${assetId}.fbmod`;
+    const tool = this.tools.find((t) => t.id === assetId);
+    const total = mod?.size_bytes || tool?.size_bytes || 186272419;
+    const filename =
+      mod?.source_relpath.split("/").pop() ?? tool?.asset_filename ?? `${assetId}.fbmod`;
 
     for (const pct of [15, 42, 74, 100]) {
       await delay(180);
@@ -795,6 +873,12 @@ class MockBackend {
       this.appendLog(
         "lawnlauncher.log",
         `Downloaded and SHA-256 verified ${filename} from mod-assets release`
+      );
+    } else if (tool) {
+      tool.installed = true;
+      this.appendLog(
+        "lawnlauncher.log",
+        `Verified and installed tool ${filename} into ${tool.install_relpath}`
       );
     }
   }
@@ -941,8 +1025,11 @@ class MockBackend {
       session_id: `ll-${Date.now().toString(36)}`,
       exit_code: 0,
       duration_secs: 64,
-      qualified_for_lkg: usesMods
+      qualified_for_lkg: usesMods,
+      proxy_status: null
     };
+    this.lastSessionOutcome = outcome;
+    this.lastLaunchError = null;
 
     if (outcome.qualified_for_lkg) {
       this.lkgByProfile[profileId] = {
@@ -956,6 +1043,20 @@ class MockBackend {
     }
 
     return outcome;
+  }
+
+  async restartEaBackgroundServiceUac(): Promise<boolean> {
+    await delay(220);
+    this.appendLog(
+      "lawnlauncher.log",
+      "Requested on-demand UAC restart of EABackgroundService (recorded escalated_ea_service_restart=true in session_guard.json)."
+    );
+    return true;
+  }
+
+  dismissLastSessionOutcome(): void {
+    this.lastSessionOutcome = null;
+    this.lastLaunchError = null;
   }
 
   getDiagnostics(): DiagnosticsSnapshot {

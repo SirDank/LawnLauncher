@@ -4,7 +4,10 @@
 
 use crate::theme::{read_windows_theme, OsThemePayload};
 use crate::tray::{drop_webview_to_tray, restore_webview_from_tray};
-use gw1_assets::downloader::{build_http_client, download_verified_asset, DownloadProgress};
+use gw1_assets::downloader::{
+    build_http_client, check_free_disk_space_2x, download_verified_asset,
+    extract_verified_tool_zip, DownloadProgress,
+};
 use gw1_assets::importer::import_local_mod;
 use gw1_assets::manifest::ModsManifest;
 use gw1_assets::updater::{
@@ -14,7 +17,9 @@ use gw1_assets::updater::{
 use gw1_core::config::AppConfig;
 use gw1_core::db::StateStore;
 use gw1_core::guardrails::evaluate_guardrails;
-use gw1_core::models::{GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord};
+use gw1_core::models::{
+    GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ToolStatusRecord,
+};
 use gw1_core::paths::PortablePaths;
 use gw1_frosty_bridge::{compile_profile_moddata, FrostyProgressEvent};
 use gw1_launcher::diagnostics::{
@@ -24,7 +29,10 @@ use gw1_launcher::diagnostics::{
 use gw1_launcher::discovery::{discover_gw1_installation, DiscoveryReport};
 use gw1_launcher::presets::{verified_offline_presets, OfflineMapPreset};
 use gw1_launcher::process::{execute_launch_plan, prepare_launch_plan, LaunchSessionOutcome};
-use gw1_launcher::session_guard::{recover_stale_session_on_boot, RecoveryReport};
+use gw1_launcher::session_guard::{
+    record_manual_ea_service_restart_in_guard, recover_stale_session_on_boot,
+    request_on_demand_ea_service_restart, RecoveryReport,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -36,6 +44,8 @@ pub struct SharedAppState {
     pub store: Mutex<StateStore>,
     pub http: reqwest::Client,
     pub boot_recovery: RecoveryReport,
+    pub last_session_outcome: Mutex<Option<LaunchSessionOutcome>>,
+    pub last_launch_error: Mutex<Option<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,10 +58,13 @@ pub struct BootstrapPayload {
     pub discovery: DiscoveryReport,
     pub boot_recovery: RecoveryReport,
     pub mods: Vec<ModRecord>,
+    pub tools: Vec<ToolStatusRecord>,
     pub profiles: Vec<ModProfile>,
     pub offline_presets: Vec<OfflineMapPreset>,
     pub rollback_app_available: bool,
     pub latest_lkg: Option<LkgSnapshot>,
+    pub last_session_outcome: Option<LaunchSessionOutcome>,
+    pub last_launch_error: Option<String>,
 }
 
 fn map_err<E: std::fmt::Display>(err: E) -> String {
@@ -68,7 +81,18 @@ pub fn get_bootstrap_state(state: State<'_, SharedAppState>) -> Result<Bootstrap
     let latest_lkg = store
         .latest_lkg_snapshot(&active_profile)
         .map_err(map_err)?;
+    drop(store);
+
+    let tools = if state.paths.manifest_path.is_file() {
+        ModsManifest::load(&state.paths.manifest_path)
+            .map(|m| m.list_tool_statuses(&state.paths))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let discovery = discover_gw1_installation(config.gw1_install_dir.as_deref());
+    let last_session_outcome = state.last_session_outcome.lock().map_err(map_err)?.clone();
+    let last_launch_error = state.last_launch_error.lock().map_err(map_err)?.clone();
 
     Ok(BootstrapPayload {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -79,10 +103,13 @@ pub fn get_bootstrap_state(state: State<'_, SharedAppState>) -> Result<Bootstrap
         discovery,
         boot_recovery: state.boot_recovery.clone(),
         mods,
+        tools,
         profiles,
         offline_presets: verified_offline_presets(),
         rollback_app_available: has_app_rollback_backups(&state.paths),
         latest_lkg,
+        last_session_outcome,
+        last_launch_error,
     })
 }
 
@@ -171,36 +198,73 @@ pub async fn download_manifest_asset(
     asset_id: String,
 ) -> Result<(), String> {
     let manifest = ModsManifest::load(&state.paths.manifest_path).map_err(map_err)?;
-    let (url, dest, sha) = if let Some(tool) = manifest.tools.iter().find(|t| t.id == asset_id) {
-        (
-            manifest.asset_url(&tool.asset_filename),
-            state.paths.root.join(&tool.install_relpath),
-            tool.sha256.clone(),
-        )
+    if let Some(tool) = manifest.tools.iter().find(|t| t.id == asset_id) {
+        let url = manifest.asset_url(&tool.asset_filename);
+        let is_zip = tool.asset_filename.to_ascii_lowercase().ends_with(".zip");
+        if is_zip {
+            if tool.size_bytes > 0 {
+                check_free_disk_space_2x(
+                    &state.paths.tools_dir,
+                    &tool.asset_filename,
+                    tool.size_bytes,
+                )
+                .map_err(map_err)?;
+            }
+            let staged_zip = state.paths.update_staging_dir.join(&tool.asset_filename);
+            download_verified_asset(
+                &state.http,
+                &asset_id,
+                &url,
+                &staged_zip,
+                &tool.sha256,
+                |progress: DownloadProgress| {
+                    let _ = app.emit("assets://progress", &progress);
+                },
+            )
+            .await
+            .map_err(map_err)?;
+            extract_verified_tool_zip(&staged_zip, &state.paths.tools_dir).map_err(map_err)?;
+            let _ = std::fs::remove_file(&staged_zip);
+        } else {
+            let dest = state.paths.root.join(&tool.install_relpath);
+            download_verified_asset(
+                &state.http,
+                &asset_id,
+                &url,
+                &dest,
+                &tool.sha256,
+                |progress: DownloadProgress| {
+                    let _ = app.emit("assets://progress", &progress);
+                },
+            )
+            .await
+            .map_err(map_err)?;
+        }
     } else if let Some(m) = manifest.mods.iter().find(|m| m.id == asset_id) {
-        (
-            manifest.asset_url(&m.asset_filename),
-            state.paths.root.join(&m.install_relpath),
-            m.sha256.clone(),
+        // Require at least 2x asset size free disk space before downloading Tier 2 Heavy mods
+        if m.tier.eq_ignore_ascii_case("heavy") && m.size_bytes > 0 {
+            check_free_disk_space_2x(&state.paths.mods_heavy_dir, &m.asset_filename, m.size_bytes)
+                .map_err(map_err)?;
+        }
+        let url = manifest.asset_url(&m.asset_filename);
+        let dest = state.paths.root.join(&m.install_relpath);
+        download_verified_asset(
+            &state.http,
+            &asset_id,
+            &url,
+            &dest,
+            &m.sha256,
+            |progress: DownloadProgress| {
+                let _ = app.emit("assets://progress", &progress);
+            },
         )
+        .await
+        .map_err(map_err)?;
     } else {
         return Err(format!(
             "asset '{asset_id}' not found in mods-manifest.json"
         ));
-    };
-
-    download_verified_asset(
-        &state.http,
-        &asset_id,
-        &url,
-        &dest,
-        &sha,
-        |progress: DownloadProgress| {
-            let _ = app.emit("assets://progress", &progress);
-        },
-    )
-    .await
-    .map_err(map_err)?;
+    }
 
     let store = state.store.lock().map_err(map_err)?;
     manifest
@@ -306,6 +370,14 @@ pub async fn launch_gw1(
         }
     }
 
+    // Clear prior session banners right before launching
+    if let Ok(mut slot) = state.last_session_outcome.lock() {
+        *slot = None;
+    }
+    if let Ok(mut err_slot) = state.last_launch_error.lock() {
+        *err_slot = None;
+    }
+
     let plan = prepare_launch_plan(&state.paths, &cfg, &profile_id, has_mods).map_err(map_err)?;
 
     if cfg.tray_memory_drop {
@@ -317,26 +389,64 @@ pub async fn launch_gw1(
     }
 
     let paths_clone = state.paths.clone();
-    let outcome = tokio::task::spawn_blocking(move || execute_launch_plan(&paths_clone, &plan))
+    let launch_res = tokio::task::spawn_blocking(move || execute_launch_plan(&paths_clone, &plan))
         .await
-        .map_err(map_err)?
-        .map_err(map_err)?;
+        .map_err(map_err)
+        .and_then(|inner| inner.map_err(map_err));
 
-    if outcome.qualified_for_lkg && has_mods {
-        let store = state.store.lock().map_err(map_err)?;
-        let _ = store.record_lkg_snapshot(
-            &profile_id,
-            cfg.active_mode,
-            outcome.duration_secs,
-            &enabled_mod_ids,
-        );
+    match launch_res {
+        Ok(outcome) => {
+            if outcome.qualified_for_lkg && has_mods {
+                if let Ok(store) = state.store.lock() {
+                    let _ = store.record_lkg_snapshot(
+                        &profile_id,
+                        cfg.active_mode,
+                        outcome.duration_secs,
+                        &enabled_mod_ids,
+                    );
+                }
+            }
+
+            // Persist outcome in SharedAppState BEFORE restoring WebView2 so a freshly recreated
+            // window immediately receives it via get_bootstrap_state (even after tray drop).
+            if let Ok(mut slot) = state.last_session_outcome.lock() {
+                *slot = Some(outcome.clone());
+            }
+
+            if cfg.tray_memory_drop {
+                restore_webview_from_tray(&app);
+            } else {
+                let _ = app.emit("launch://finished", &outcome);
+            }
+
+            Ok(outcome)
+        }
+        Err(err_msg) => {
+            if let Ok(mut err_slot) = state.last_launch_error.lock() {
+                *err_slot = Some(err_msg.clone());
+            }
+            if cfg.tray_memory_drop {
+                restore_webview_from_tray(&app);
+            }
+            Err(err_msg)
+        }
     }
+}
 
-    if cfg.tray_memory_drop {
-        restore_webview_from_tray(&app);
+#[tauri::command]
+pub fn restart_ea_background_service_uac(state: State<'_, SharedAppState>) -> Result<bool, String> {
+    let ok = request_on_demand_ea_service_restart().map_err(map_err)?;
+    if ok {
+        let _ = record_manual_ea_service_restart_in_guard(&state.paths.session_guard_path);
     }
+    Ok(ok)
+}
 
-    Ok(outcome)
+#[tauri::command]
+pub fn dismiss_last_session_outcome(state: State<'_, SharedAppState>) -> Result<(), String> {
+    *state.last_session_outcome.lock().map_err(map_err)? = None;
+    *state.last_launch_error.lock().map_err(map_err)? = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -518,5 +628,7 @@ pub fn init_shared_state(paths: PortablePaths) -> anyhow::Result<SharedAppState>
         store: Mutex::new(store),
         http: build_http_client()?,
         boot_recovery,
+        last_session_outcome: Mutex::new(None),
+        last_launch_error: Mutex::new(None),
     })
 }

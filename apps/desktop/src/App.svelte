@@ -63,6 +63,9 @@
       },
       onThemeChanged: (theme) => {
         launcher.applyThemeTokens(theme);
+      },
+      onLaunchFinished: (outcome) => {
+        launcher.handleLaunchFinishedEvent(outcome);
       }
     }).then((unlisten) => {
       cleanupEvents = unlisten;

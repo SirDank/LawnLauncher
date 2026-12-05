@@ -33,6 +33,12 @@ pub enum AssetsError {
     },
     #[error("asset not ready for download (pending staging): {0}")]
     PendingStaging(String),
+    #[error("insufficient free disk space for {asset}: need {required_bytes} bytes (2x asset size), only {available_bytes} bytes free")]
+    InsufficientDiskSpace {
+        asset: String,
+        required_bytes: u64,
+        available_bytes: u64,
+    },
     #[error("unsupported archive or import error: {0}")]
     Import(String),
     #[error("update error: {0}")]

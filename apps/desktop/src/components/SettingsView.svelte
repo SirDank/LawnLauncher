@@ -185,13 +185,13 @@
           </button>
         </div>
 
-        <div class="flex items-center justify-between gap-4 py-3 last:pb-0">
+        <div class="flex items-center justify-between gap-4 py-3">
           <div>
             <div class="text-[13px] font-medium text-[var(--fg-primary)]">
               Auto-verify Core Pack and third-party DLL tools
             </div>
             <div class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
-              Checks Core Pack mods and Map Loader / GardenGate / Cypress SHA-256 digests against
+              Checks Core Pack mods and Frosty SDK / Map Loader / GardenGate / Cypress SHA-256 digests against
               <code class="mono text-[11px]">mods-manifest.json</code> on launch.
             </div>
           </div>
@@ -213,6 +213,40 @@
             <span
               class="inline-block h-[14px] w-[14px] rounded-full transition-transform {launcher.config
                 .auto_fetch_core_assets
+                ? 'translate-x-[20px] bg-[var(--accent-fg)]'
+                : 'translate-x-[2px] bg-[var(--fg-secondary)]'}"
+            ></span>
+          </button>
+        </div>
+
+        <div class="flex items-center justify-between gap-4 py-3 last:pb-0">
+          <div>
+            <div class="text-[13px] font-medium text-[var(--fg-primary)]">
+              Auto-restart EABackgroundService on Official EA Modded launch (Admin UAC)
+            </div>
+            <div class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
+              Off by default (0-UAC). Only affects Official EA Modded; Stock Vanilla and all Private/Offline
+              modes never elevate.
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={launcher.config.auto_restart_ea_service_uac}
+            aria-label="Toggle automatic UAC EABackgroundService restart for Official EA Modded"
+            onclick={() =>
+              launcher.config &&
+              launcher.updateConfig({
+                auto_restart_ea_service_uac: !launcher.config.auto_restart_ea_service_uac
+              })}
+            class="relative inline-flex h-[20px] w-[38px] shrink-0 cursor-pointer items-center rounded-full border transition-colors {launcher.config
+              .auto_restart_ea_service_uac
+              ? 'border-[var(--accent)] bg-[var(--accent)]'
+              : 'border-[var(--border-control)] bg-[var(--bg-panel)]'}"
+          >
+            <span
+              class="inline-block h-[14px] w-[14px] rounded-full transition-transform {launcher.config
+                .auto_restart_ea_service_uac
                 ? 'translate-x-[20px] bg-[var(--accent-fg)]'
                 : 'translate-x-[2px] bg-[var(--fg-secondary)]'}"
             ></span>

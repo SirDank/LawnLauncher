@@ -1,13 +1,28 @@
 // LawnLauncher — Verified Offline AI Map/Mode Presets & GardenGate/Cypress Config Helpers
 // Copyright (C) 2026 SirDank and LawnLauncher contributors
-// Upstream Attribution: Map/layer IDs derived strictly from natv1337/PvZ-GW-Map-Loader;
-// CLI flags aligned with nocss42/GardenGate (GPL-3.0) and PvZ-Cypress/Cypress (GPL-3.0).
+//
+// Upstream Verification Ledger (V-04 .. V-07):
+// - V-04 (`nocss42/GardenGate`, GPL-3.0): Client uses `-name <player>` + `-Client.ServerIp <ip>:<port>`
+//        (omitted on Local client-host per `Docs/HOSTING_CLIENT.md`); Host uses `-server`,
+//        `-listen 0.0.0.0:<port>`, `-Network.ServerPort <port>`, `-level <path>`,
+//        `-Game.DefaultLayerInclusion <inclusion>`, optional `-Server.ServerPassword`.
+// - V-05 (`PvZ-Cypress/Cypress` + `PvZ-Cypress/Launcher`, GPL-3.0): Client requires `-playerName <player>`
+//        (never `-name`), `-Client.ServerIp <ip>:<port>`, `-console`, `-allowMultipleInstances`,
+//        optional `-password`; Host uses `-server`, `-level`, `-listen`, `-inclusion`, peer-backend
+//        flags, and `GW_LAUNCH_ARGS` / `CYPRESS_HIDE_LAUNCHER_UI=1` / `CYPRESS_{CLIENT,SERVER}_PORT`.
+//        Direct launch env `ContentId=1011216` + daily `EARtPLaunchCode` verified against
+//        `MessageHandler.Core.cs`.
+// - V-06 (`natv1337/PvZ-GW-Map-Loader`): GW1 Frostbite level paths start with `_pvz/Levels/...`
+//        with `GameMode=Coop0`/`Coop1`/`RushLarge0` inclusion layers; INSERT opens in-game UI
+//        after entering Garden Ops first.
+// - V-07 (Third-party DLL & Frosty SDK binaries): External binary SHA-256 digests remain
+//        `pending_staging` in `mods-manifest.json` until staged via `mod-assets-publish.yml`.
 // SPDX-License-Identifier: GPL-3.0-only
 
-use chrono::{Datelike, Utc};
 use gw1_core::config::PrivateServerSettings;
 use gw1_core::models::{LaunchMode, ServerRole};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 
 /// EA Origin / EA App ContentId for Plants vs. Zombies: Garden Warfare (PC Retail).
 pub const GW1_EA_CONTENT_ID: &str = "1011216";
@@ -144,8 +159,12 @@ pub fn compute_ea_rtp_launch_code(year: u32, month: u32, day: u32) -> String {
 
 /// Computes `EARtPLaunchCode` for the current UTC date.
 pub fn current_ea_rtp_launch_code() -> String {
-    let now = Utc::now();
-    compute_ea_rtp_launch_code(now.year() as u32, now.month(), now.day())
+    let now = OffsetDateTime::now_utc();
+    compute_ea_rtp_launch_code(
+        now.year() as u32,
+        u8::from(now.month()) as u32,
+        now.day() as u32,
+    )
 }
 
 /// Builds verified Frostbite CLI args for Offline AI launches.

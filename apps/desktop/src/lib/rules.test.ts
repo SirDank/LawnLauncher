@@ -2,10 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mockBackend } from "./mockBackend";
 import {
+  collectAutoSetupAssetIds,
   filterAndSortMods,
   formatCategoryLabel,
   formatDuration,
-  formatShortSha
+  formatShortSha,
+  shouldShowLkgRollbackBanner
 } from "./rules";
 import { formatBytes } from "./types";
 
@@ -90,4 +92,47 @@ test("offline presets use verified GW1 _pvz/Levels paths and GameMode inclusion 
     assert.ok(preset.level_path.startsWith("_pvz/Levels/"), preset.level_path);
     assert.ok(preset.layer_inclusion.includes("GameMode="), preset.layer_inclusion);
   }
+});
+
+test("collectAutoSetupAssetIds includes staged tools and mods while skipping pending_staging", () => {
+  const boot = mockBackend.getBootstrap();
+  assert.equal(boot.config.auto_restart_ea_service_uac, false);
+  assert.ok(boot.tools.some((t) => t.id === "frosty-gw1-sdk" && t.asset_filename === "frosty-gw1-sdk.zip"));
+
+  const mods = boot.mods.map((m) =>
+    m.id === "gw1-faster-loading" ? { ...m, installed: false } : m
+  );
+  const tools = boot.tools.map((t) =>
+    t.id === "frosty-gw1-sdk" ? { ...t, installed: false, sha256: "a".repeat(64) } : t
+  );
+  const ids = collectAutoSetupAssetIds(mods, tools);
+  assert.deepEqual(ids, ["frosty-gw1-sdk", "gw1-faster-loading"]);
+});
+
+test("shouldShowLkgRollbackBanner triggers on early or abnormal exit when LKG exists", () => {
+  const boot = mockBackend.getBootstrap();
+  const lkg = boot.latest_lkg;
+  assert.ok(lkg);
+
+  assert.equal(
+    shouldShowLkgRollbackBanner(
+      { session_id: "s1", exit_code: 0, duration_secs: 90, qualified_for_lkg: true },
+      lkg
+    ),
+    false
+  );
+  assert.equal(
+    shouldShowLkgRollbackBanner(
+      { session_id: "s2", exit_code: -1073741819, duration_secs: 12, qualified_for_lkg: false },
+      lkg
+    ),
+    true
+  );
+  assert.equal(
+    shouldShowLkgRollbackBanner(
+      { session_id: "s3", exit_code: 0, duration_secs: 20, qualified_for_lkg: false },
+      null
+    ),
+    false
+  );
 });

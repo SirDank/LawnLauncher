@@ -139,3 +139,208 @@ where
     });
     Ok(())
 }
+
+/// Checks that the volume backing `target_dir` has at least `2x` the expected asset size
+/// available before starting a Tier 2 Heavy download (reserving room for `.part` + final copy).
+pub fn check_free_disk_space_2x(
+    target_dir: &Path,
+    asset_id: &str,
+    expected_size_bytes: u64,
+) -> Result<()> {
+    if expected_size_bytes == 0 {
+        return Ok(());
+    }
+    let required = expected_size_bytes.saturating_mul(2);
+    if let Some(avail) = available_disk_bytes(target_dir) {
+        if avail < required {
+            return Err(AssetsError::InsufficientDiskSpace {
+                asset: asset_id.to_string(),
+                required_bytes: required,
+                available_bytes: avail,
+            });
+        }
+    }
+    Ok(())
+}
+
+fn available_disk_bytes(target_dir: &Path) -> Option<u64> {
+    let probe = if target_dir.exists() {
+        target_dir
+    } else {
+        target_dir.parent().unwrap_or(target_dir)
+    };
+
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = probe
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut free_bytes_available: u64 = 0;
+        let mut total_bytes: u64 = 0;
+        let mut total_free: u64 = 0;
+        // SAFETY: Valid NUL-terminated UTF-16 path and aligned u64 out-pointers.
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free_bytes_available,
+                &mut total_bytes,
+                &mut total_free,
+            )
+        };
+        if ok != 0 {
+            return Some(free_bytes_available);
+        }
+        None
+    }
+
+    #[cfg(not(windows))]
+    {
+        let output = std::process::Command::new("df")
+            .args(["-kP"])
+            .arg(probe)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let data_line = stdout.lines().nth(1)?;
+        let avail_kb: u64 = data_line.split_whitespace().nth(3)?.parse().ok()?;
+        Some(avail_kb.saturating_mul(1024))
+    }
+}
+
+const MAX_TOOL_ZIP_EXTRACT_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Extracts a SHA-256-verified `.zip` tool package (such as `frosty-gw1-sdk.zip`) into `dest_dir`
+/// with strict ZipSlip path confinement and bounded extraction limits.
+pub fn extract_verified_tool_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathBuf>> {
+    use std::io::{self, Read};
+    use zip::ZipArchive;
+
+    fs::create_dir_all(dest_dir)?;
+    let canon_dest = fs::canonicalize(dest_dir)?;
+    let file = fs::File::open(zip_path)?;
+    let mut archive = ZipArchive::new(file)?;
+    archive.validate_header_consistency()?;
+
+    let mut extracted = Vec::new();
+    let mut total_written: u64 = 0;
+
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i)?;
+        let entry_name = entry
+            .name()
+            .map(|n| n.into_owned())
+            .unwrap_or_else(|_| format!("entry#{i}"));
+        let Some(rel_path) = entry.enclosed_name() else {
+            return Err(AssetsError::Import(format!(
+                "blocked unsafe zip path traversal entry: {entry_name}"
+            )));
+        };
+
+        // Reject absolute paths, parent dir segments, or Windows drive prefixes explicitly.
+        if rel_path.is_absolute()
+            || rel_path.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::ParentDir
+                        | std::path::Component::RootDir
+                        | std::path::Component::Prefix(_)
+                )
+            })
+        {
+            return Err(AssetsError::Import(format!(
+                "blocked unsafe zip path entry: {entry_name}"
+            )));
+        }
+
+        let target = canon_dest.join(&rel_path);
+        if entry.is_dir() {
+            fs::create_dir_all(&target)?;
+            continue;
+        }
+
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+            let canon_parent = fs::canonicalize(parent)?;
+            if !canon_parent.starts_with(&canon_dest) {
+                return Err(AssetsError::Import(format!(
+                    "zip entry escaped destination directory: {entry_name}"
+                )));
+            }
+        }
+
+        let mut out = fs::File::create(&target)?;
+        let remaining = MAX_TOOL_ZIP_EXTRACT_BYTES.saturating_sub(total_written);
+        let mut limited = entry.take(remaining.saturating_add(1));
+        let written = io::copy(&mut limited, &mut out)?;
+        total_written = total_written.saturating_add(written);
+        if total_written > MAX_TOOL_ZIP_EXTRACT_BYTES {
+            let _ = fs::remove_file(&target);
+            return Err(AssetsError::Import(
+                "tool zip archive exceeds 512 MB extraction limit".into(),
+            ));
+        }
+        extracted.push(target);
+    }
+
+    Ok(extracted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+    use tempfile::tempdir;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
+    #[test]
+    fn extracts_valid_tool_zip_and_blocks_zipslip_traversal() {
+        let dir = tempdir().unwrap();
+        let dest = dir.path().join("tools");
+
+        // 1. Valid archive with nested Profiles/ file
+        let good_zip = dir.path().join("frosty-gw1-sdk.zip");
+        {
+            let mut z = ZipWriter::new(File::create(&good_zip).unwrap());
+            let opts = SimpleFileOptions::default();
+            z.start_file("FrostyCore.dll", opts).unwrap();
+            z.write_all(b"MZ-frosty-core").unwrap();
+            z.start_file("Profiles/PvZGW1Profile.dll", opts).unwrap();
+            z.write_all(b"MZ-gw1-profile").unwrap();
+            z.finish().unwrap();
+        }
+        let files = extract_verified_tool_zip(&good_zip, &dest).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(dest.join("FrostyCore.dll").is_file());
+        assert!(dest.join("Profiles").join("PvZGW1Profile.dll").is_file());
+
+        // 2. Malicious ZipSlip entry must be rejected
+        let bad_zip = dir.path().join("evil.zip");
+        {
+            let mut z = ZipWriter::new(File::create(&bad_zip).unwrap());
+            let opts = SimpleFileOptions::default();
+            z.start_file("../escaped.dll", opts).unwrap();
+            z.write_all(b"evil").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_verified_tool_zip(&bad_zip, &dest).is_err());
+        assert!(!dir.path().join("escaped.dll").exists());
+    }
+
+    #[test]
+    fn rejects_2x_disk_space_overflow() {
+        let dir = tempdir().unwrap();
+        // Requesting 1 exabyte (2x = 2 EB) must fail on any real filesystem
+        let res = check_free_disk_space_2x(dir.path(), "huge-mod", u64::MAX / 4);
+        assert!(matches!(
+            res,
+            Err(AssetsError::InsufficientDiskSpace { .. })
+        ));
+    }
+}

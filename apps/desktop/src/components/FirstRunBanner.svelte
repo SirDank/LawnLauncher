@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Download, AlertTriangle, RefreshCw } from "lucide-svelte";
+  import { collectAutoSetupAssetIds } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
 
   const progressPct = $derived(
@@ -12,9 +13,7 @@
 
   function retryFetch() {
     if (!launcher.bootstrap) return;
-    const missing = launcher.bootstrap.mods
-      .filter((m) => m.download_policy === "auto_on_setup" && !m.installed)
-      .map((m) => m.id);
+    const missing = collectAutoSetupAssetIds(launcher.bootstrap.mods, launcher.bootstrap.tools);
     if (missing.length > 0) {
       launcher.runCoreAssetBackgroundFetch(missing);
     }

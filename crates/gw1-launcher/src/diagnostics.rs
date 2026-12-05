@@ -197,6 +197,32 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
         },
     });
 
+    // 9. Last proxy DLL session status (`data/logs/proxy_status.json`)
+    let proxy_status_path = paths
+        .logs_dir
+        .join(gw1_dinput8_proxy::PROXY_STATUS_FILENAME);
+    if let Ok(raw) = fs::read_to_string(&proxy_status_path) {
+        if let Ok(report) = serde_json::from_str::<gw1_core::models::ProxyStatusReport>(&raw) {
+            if !report.ok && !report.failures.is_empty() {
+                let summary = report
+                    .failures
+                    .iter()
+                    .map(|f| format!("{} ({})", f.id, f.reason))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                checks.push(HealthCheckItem {
+                    id: "proxy_dll_status".into(),
+                    label: "Last Proxy DLL Load Status".into(),
+                    status: CheckStatus::Warning,
+                    detail: format!(
+                        "Session {} reported required DLL failure(s): {summary}",
+                        report.session_id
+                    ),
+                });
+            }
+        }
+    }
+
     DiagnosticsSnapshot {
         checks,
         portable_root: paths.root.to_string_lossy().into_owned(),
@@ -237,7 +263,12 @@ pub fn export_diagnostics_zip(
     zip.start_file("diagnostics-summary.json", options)?;
     zip.write_all(summary_json.as_bytes())?;
 
-    for log_name in ["lawnlauncher.log", "frosty-worker.log", "dinput8-proxy.log"] {
+    for log_name in [
+        "lawnlauncher.log",
+        "frosty-worker.log",
+        "dinput8-proxy.log",
+        gw1_dinput8_proxy::PROXY_STATUS_FILENAME,
+    ] {
         let log_path = paths.logs_dir.join(log_name);
         if log_path.is_file() {
             let content = fs::read_to_string(&log_path).unwrap_or_default();

@@ -129,6 +129,86 @@ pub struct GuardrailFinding {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolStatusRecord {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub license: String,
+    pub asset_filename: String,
+    pub install_relpath: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub download_policy: String,
+    pub verification_status: String,
+    pub installed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerBackendKind {
+    Gardengate,
+    Cypress,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadTiming {
+    Immediate,
+    DelayedMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerBackendSpec {
+    pub kind: ServerBackendKind,
+    pub dll_path: String,
+    pub expected_sha256: String,
+    pub role: String,
+    pub target_ip: String,
+    pub port: u16,
+    pub config_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompanionDllSpec {
+    pub id: String,
+    pub dll_path: String,
+    pub expected_sha256: String,
+    pub load_timing: LoadTiming,
+    pub delay_ms: u64,
+    pub required: bool,
+}
+
+/// Core schema definition of `launch_manifest.json` shared with `gw1-dinput8-proxy`.
+/// Verified for exact JSON wire-format parity via unit tests.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchManifest {
+    pub schema_version: u32,
+    pub session_id: String,
+    pub mode: String,
+    pub log_path: String,
+    pub server_backend: Option<ServerBackendSpec>,
+    #[serde(default)]
+    pub companions: Vec<CompanionDllSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyDllFailure {
+    pub id: String,
+    pub dll_path: String,
+    pub reason: String,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyStatusReport {
+    pub session_id: String,
+    pub mode: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub failures: Vec<ProxyDllFailure>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModeProfileBindings {
     pub map: BTreeMap<LaunchMode, String>,
 }

@@ -4,6 +4,62 @@
 
 use gw1_core::paths::PortablePaths;
 
+/// Verifies that LawnLauncher is not running from a UAC-protected folder (`%ProgramFiles%`,
+/// `%ProgramFiles(x86)%`, `%WINDIR%`) and that `<AppRoot>\data` is writable BEFORE initializing
+/// WebView2. On failure, displays a native Win32 `MessageBoxW` and returns `false` so the app
+/// exits cleanly without creating partial state or falling back to `%LOCALAPPDATA%`.
+pub fn ensure_portable_root_writable(paths: &PortablePaths) -> bool {
+    let protected = paths.is_in_protected_program_files();
+    let writable = !protected && paths.ensure_layout().is_ok() && paths.is_writable();
+    if writable {
+        return true;
+    }
+
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+        let title: Vec<u16> = "LawnLauncher — Portable Folder Is Not Writable\0"
+            .encode_utf16()
+            .collect();
+        let reason = if protected {
+            format!(
+                "LawnLauncher cannot run from a UAC-protected system folder:\n{}\n\n\
+                 Move the LawnLauncher folder to a user-writable location (for example, C:\\Games\\LawnLauncher\\) and launch it again.",
+                paths.root.display()
+            )
+        } else {
+            format!(
+                "LawnLauncher cannot write to its portable data folder:\n{}\n\n\
+                 Move the LawnLauncher folder to a writable directory or check folder permissions, then launch it again.",
+                paths.data_dir.display()
+            )
+        };
+        let body: Vec<u16> = reason.encode_utf16().chain(std::iter::once(0)).collect();
+
+        // SAFETY: NUL-terminated UTF-16 strings passed to standard Win32 MessageBoxW.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                body.as_ptr(),
+                title.as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        tracing::error!(
+            "Portable root {} is protected or not writable (protected={})",
+            paths.root.display(),
+            protected
+        );
+    }
+
+    false
+}
+
 /// Configures optional sibling Fixed-Version WebView2 (`<AppRoot>\runtime\webview2\`),
 /// verifies Evergreen WebView2 availability on Windows 10/11, and prompts with a native
 /// Win32 `MessageBoxW` offering 1-click `winget install -e --id Microsoft.EdgeWebView2Runtime`

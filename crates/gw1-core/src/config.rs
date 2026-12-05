@@ -58,6 +58,8 @@ pub struct AppConfig {
     pub gw1_install_dir: Option<String>,
     pub active_mode: LaunchMode,
     pub official_ea_modded: bool,
+    #[serde(default)]
+    pub auto_restart_ea_service_uac: bool,
     pub mode_profiles: ModeProfileBindings,
     pub theme: ThemePreference,
     pub tray_memory_drop: bool,
@@ -73,6 +75,7 @@ impl Default for AppConfig {
             gw1_install_dir: None,
             active_mode: LaunchMode::OfflineAi,
             official_ea_modded: false,
+            auto_restart_ea_service_uac: false,
             mode_profiles: ModeProfileBindings::default(),
             theme: ThemePreference::System,
             tray_memory_drop: true,

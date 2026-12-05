@@ -5,12 +5,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::Result;
-use chrono::Utc;
 use gw1_core::models::LaunchMode;
 use gw1_dinput8_proxy::LAUNCH_MANIFEST_FILENAME;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionGuardRecord {
@@ -42,12 +43,7 @@ pub struct ActiveSessionGuard {
 
 impl ActiveSessionGuard {
     pub fn begin(sentinel_path: PathBuf, record: SessionGuardRecord) -> Result<Self> {
-        if let Some(parent) = sentinel_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = sentinel_path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_string_pretty(&record)?)?;
-        fs::rename(&tmp, &sentinel_path)?;
+        persist_guard_record(&sentinel_path, &record)?;
         Ok(Self {
             sentinel_path,
             record,
@@ -59,11 +55,40 @@ impl ActiveSessionGuard {
         &self.record
     }
 
+    /// Marks that on-demand UAC `EABackgroundService` restart was invoked during this session
+    /// and atomically updates `data/session_guard.json`.
+    pub fn mark_escalated_ea_service_restart(&mut self) -> Result<()> {
+        self.record.escalated_ea_service_restart = true;
+        persist_guard_record(&self.sentinel_path, &self.record)
+    }
+
     pub fn finish(mut self) -> Result<()> {
         cleanup_record(&self.record, &self.sentinel_path)?;
         self.cleaned = true;
         Ok(())
     }
+}
+
+fn persist_guard_record(sentinel_path: &Path, record: &SessionGuardRecord) -> Result<()> {
+    if let Some(parent) = sentinel_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = sentinel_path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(record)?)?;
+    fs::rename(&tmp, sentinel_path)?;
+    Ok(())
+}
+
+/// Updates an existing `data/session_guard.json` sentinel when the user manually triggers
+/// on-demand `EABackgroundService` restart from the Official EA Modded card.
+pub fn record_manual_ea_service_restart_in_guard(sentinel_path: &Path) -> Result<()> {
+    if !sentinel_path.is_file() {
+        return Ok(());
+    }
+    let raw = fs::read_to_string(sentinel_path)?;
+    let mut record: SessionGuardRecord = serde_json::from_str(&raw)?;
+    record.escalated_ea_service_restart = true;
+    persist_guard_record(sentinel_path, &record)
 }
 
 impl Drop for ActiveSessionGuard {
@@ -363,6 +388,43 @@ pub fn discover_ea_desktop_client_path() -> Option<PathBuf> {
     }
 }
 
+/// Attempts an unprivileged restart of `EADesktop.exe` (zero UAC) so EA App picks up the
+/// freshly written `HKCU\Environment\GAME_DATA_DIR` before GW1 launches.
+/// Returns `true` if `EADesktop.exe` was located and relaunched.
+pub fn cycle_ea_desktop_unprivileged() -> bool {
+    let Some(ea_desktop) = discover_ea_desktop_client_path() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        use std::time::Duration;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        // Gracefully request EADesktop.exe exit without elevation; ignore if not running.
+        let _ = Command::new("taskkill.exe")
+            .args(["/IM", "EADesktop.exe"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        std::thread::sleep(Duration::from_millis(1200));
+
+        Command::new(&ea_desktop)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ea_desktop;
+        false
+    }
+}
+
 /// On-demand UAC escalation helper used ONLY when Official EA Modded launch requires restarting
 /// `EABackgroundService` after an unprivileged `HKCU` + `EADesktop.exe` refresh did not suffice.
 /// Waits up to 15 seconds for the elevated restart command to complete before returning.
@@ -418,7 +480,9 @@ pub fn build_guard_record(
     SessionGuardRecord {
         session_id,
         mode,
-        started_at: Utc::now().to_rfc3339(),
+        started_at: OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string()),
         game_dir: game_dir.to_string_lossy().into_owned(),
         staged_proxy_dll: staged_proxy,
         staged_launch_manifest: staged_proxy,
@@ -457,5 +521,29 @@ mod tests {
         assert!(!sentinel.exists());
         assert!(!game_dir.join("dinput8.dll").exists());
         assert!(!game_dir.join(LAUNCH_MANIFEST_FILENAME).exists());
+    }
+
+    #[test]
+    fn records_escalated_ea_service_restart_in_session_guard() {
+        let dir = tempdir().unwrap();
+        let game_dir = dir.path().join("GW1");
+        fs::create_dir_all(&game_dir).unwrap();
+        let sentinel = dir.path().join("session_guard.json");
+        let rec = build_guard_record(
+            "ea-uac-test".into(),
+            LaunchMode::OfficialEa,
+            &game_dir,
+            false,
+            true,
+            None,
+        );
+        let mut guard = ActiveSessionGuard::begin(sentinel.clone(), rec).unwrap();
+        assert!(!guard.record().escalated_ea_service_restart);
+        guard.mark_escalated_ea_service_restart().unwrap();
+        let persisted: SessionGuardRecord =
+            serde_json::from_str(&fs::read_to_string(&sentinel).unwrap()).unwrap();
+        assert!(persisted.escalated_ea_service_restart);
+        guard.finish().unwrap();
+        assert!(!sentinel.exists());
     }
 }

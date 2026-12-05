@@ -5,18 +5,19 @@
 use crate::discovery::validate_gw1_dir;
 use crate::presets::{build_direct_launch_env, build_offline_ai_args, build_private_server_args};
 use crate::session_guard::{
-    build_guard_record, read_hkcu_game_data_dir, set_hkcu_game_data_dir,
-    unstage_proxy_from_game_dir, ActiveSessionGuard,
+    build_guard_record, cycle_ea_desktop_unprivileged, read_hkcu_game_data_dir,
+    request_on_demand_ea_service_restart, set_hkcu_game_data_dir, unstage_proxy_from_game_dir,
+    ActiveSessionGuard,
 };
 use crate::{LauncherError, Result};
 use gw1_core::config::AppConfig;
 use gw1_core::hash::sha256_file;
-use gw1_core::models::LaunchMode;
+use gw1_core::models::{LaunchMode, ProxyStatusReport};
 use gw1_core::paths::PortablePaths;
 use gw1_core::{GW1_EXE_NAME, LKG_STABILITY_SECS};
 use gw1_dinput8_proxy::{
     CompanionDllSpec, LaunchManifest, LoadTiming, ServerBackendKind, ServerBackendSpec,
-    LAUNCH_MANIFEST_FILENAME,
+    LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -37,6 +38,9 @@ pub struct LaunchPlan {
     pub process_local_game_data_dir: Option<String>,
     pub uses_proxy: bool,
     pub uses_uac_elevation: bool,
+    /// Opt-in automatic UAC `EABackgroundService` restart (strictly Official EA Modded only).
+    #[serde(default)]
+    pub auto_restart_ea_service_uac: bool,
     pub manifest: Option<LaunchManifest>,
 }
 
@@ -46,6 +50,8 @@ pub struct LaunchSessionOutcome {
     pub exit_code: Option<i32>,
     pub duration_secs: u64,
     pub qualified_for_lkg: bool,
+    #[serde(default)]
+    pub proxy_status: Option<ProxyStatusReport>,
 }
 
 /// Builds a deterministic launch plan for any of the 4 supported GW1 modes.
@@ -89,6 +95,8 @@ pub fn prepare_launch_plan(
             } else {
                 Vec::new()
             };
+            let auto_uac =
+                config.official_ea_modded && has_enabled_mods && config.auto_restart_ea_service_uac;
             Ok(LaunchPlan {
                 session_id,
                 mode: LaunchMode::OfficialEa,
@@ -102,7 +110,8 @@ pub fn prepare_launch_plan(
                     None
                 },
                 uses_proxy: false,
-                uses_uac_elevation: false,
+                uses_uac_elevation: auto_uac,
+                auto_restart_ea_service_uac: auto_uac,
                 manifest: None,
             })
         }
@@ -165,6 +174,7 @@ pub fn prepare_launch_plan(
                 process_local_game_data_dir: moddata_abs,
                 uses_proxy: true,
                 uses_uac_elevation: false,
+                auto_restart_ea_service_uac: false,
                 manifest: Some(manifest),
             })
         }
@@ -258,6 +268,7 @@ pub fn prepare_launch_plan(
                 process_local_game_data_dir: moddata_abs,
                 uses_proxy: true,
                 uses_uac_elevation: false,
+                auto_restart_ea_service_uac: false,
                 manifest: Some(manifest),
             })
         }
@@ -284,7 +295,10 @@ pub fn execute_launch_plan(
             None
         };
 
+    let proxy_status_path = paths.logs_dir.join(PROXY_STATUS_FILENAME);
     if plan.uses_proxy {
+        // Clear any stale status report before spawning the new session
+        let _ = fs::remove_file(&proxy_status_path);
         let proxy_src = paths.tools_dir.join("dinput8.dll");
         if !proxy_src.is_file() {
             return Err(LauncherError::MissingTool(proxy_src.display().to_string()));
@@ -305,7 +319,7 @@ pub fn execute_launch_plan(
         }
     }
 
-    let guard = ActiveSessionGuard::begin(
+    let mut guard = ActiveSessionGuard::begin(
         paths.session_guard_path.clone(),
         build_guard_record(
             plan.session_id.clone(),
@@ -316,6 +330,16 @@ pub fn execute_launch_plan(
             prev_hkcu,
         ),
     )?;
+
+    // Official EA Modded only: first attempt an unprivileged EADesktop.exe refresh so EA App
+    // inherits HKCU\Environment\GAME_DATA_DIR with zero UAC; escalate to EABackgroundService
+    // restart only if the user explicitly opted into `auto_restart_ea_service_uac`.
+    if plan.mode == LaunchMode::OfficialEa && mutated_hkcu {
+        let _ = cycle_ea_desktop_unprivileged();
+        if plan.auto_restart_ea_service_uac && request_on_demand_ea_service_restart()? {
+            guard.mark_escalated_ea_service_restart()?;
+        }
+    }
 
     let started = Instant::now();
     let mut cmd = Command::new(&plan.executable);
@@ -350,11 +374,21 @@ pub fn execute_launch_plan(
 
     guard.finish()?;
 
+    let proxy_status = if plan.uses_proxy {
+        fs::read_to_string(&proxy_status_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<ProxyStatusReport>(&raw).ok())
+            .filter(|report| report.session_id == plan.session_id)
+    } else {
+        None
+    };
+
     Ok(LaunchSessionOutcome {
         session_id: plan.session_id.clone(),
         exit_code,
         duration_secs,
         qualified_for_lkg,
+        proxy_status,
     })
 }
 
@@ -528,5 +562,78 @@ mod tests {
             manifest.server_backend.unwrap().kind,
             ServerBackendKind::Cypress
         );
+    }
+
+    #[test]
+    fn launch_manifest_schema_parity_between_core_and_proxy() {
+        let proxy_manifest = LaunchManifest {
+            schema_version: 1,
+            session_id: "parity-001".into(),
+            mode: "gardengate".into(),
+            log_path: "data/logs/dinput8-proxy.log".into(),
+            server_backend: Some(ServerBackendSpec {
+                kind: ServerBackendKind::Gardengate,
+                dll_path: "tools/GardenGate_GW1.dll".into(),
+                expected_sha256: "a".repeat(64),
+                role: "direct_ip".into(),
+                target_ip: "127.0.0.1".into(),
+                port: 25200,
+                config_path: None,
+            }),
+            companions: vec![CompanionDllSpec {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
+                expected_sha256: "b".repeat(64),
+                load_timing: LoadTiming::DelayedMs,
+                delay_ms: 2500,
+                required: true,
+            }],
+        };
+
+        let core_manifest = gw1_core::models::LaunchManifest {
+            schema_version: 1,
+            session_id: "parity-001".into(),
+            mode: "gardengate".into(),
+            log_path: "data/logs/dinput8-proxy.log".into(),
+            server_backend: Some(gw1_core::models::ServerBackendSpec {
+                kind: gw1_core::models::ServerBackendKind::Gardengate,
+                dll_path: "tools/GardenGate_GW1.dll".into(),
+                expected_sha256: "a".repeat(64),
+                role: "direct_ip".into(),
+                target_ip: "127.0.0.1".into(),
+                port: 25200,
+                config_path: None,
+            }),
+            companions: vec![gw1_core::models::CompanionDllSpec {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
+                expected_sha256: "b".repeat(64),
+                load_timing: gw1_core::models::LoadTiming::DelayedMs,
+                delay_ms: 2500,
+                required: true,
+            }],
+        };
+
+        let proxy_val = serde_json::to_value(&proxy_manifest).unwrap();
+        let core_val = serde_json::to_value(&core_manifest).unwrap();
+        assert_eq!(proxy_val, core_val);
+
+        // Also assert proxy_status report parity
+        let proxy_report = gw1_dinput8_proxy::ProxyStatusReport {
+            session_id: "parity-001".into(),
+            mode: "gardengate".into(),
+            ok: false,
+            failures: vec![gw1_dinput8_proxy::ProxyDllFailure {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: "tools/PvZ-GW-Map-Loader.dll".into(),
+                reason: "sha256_mismatch".into(),
+                required: true,
+            }],
+        };
+        let core_report: ProxyStatusReport =
+            serde_json::from_value(serde_json::to_value(&proxy_report).unwrap()).unwrap();
+        assert_eq!(core_report.session_id, "parity-001");
+        assert!(!core_report.ok);
+        assert_eq!(core_report.failures.len(), 1);
     }
 }

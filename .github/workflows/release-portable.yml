@@ -21,12 +21,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: "npm"
       - name: Install Frontend Dependencies
-        shell: pwsh
-        run: if (Test-Path package-lock.json) { npm ci } else { npm install }
+        run: npm ci
       - name: Build Portable App, Rust dinput8 Proxy & .NET 4.8 Frosty Worker
-        run: cargo xtask package-portable --tag ${{ github.ref_name }}
-      - name: Enforce Zero Installers & Verify SHA256SUMS
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: cargo xtask package-portable --tag $env:RELEASE_TAG
+      - name: Enforce Zero Installers & Verify Unsigned SHA256SUMS
         shell: pwsh
         run: |
           if (Get-ChildItem dist -Include *.msi,*-setup.exe -Recurse) {
@@ -37,6 +40,9 @@ jobs:
               ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
               Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
           }
+      # NOTE: When SignPath signs lawnlauncher.exe / dinput8.dll / gw1-frosty-worker.exe inside
+      # the portable archive, the post-signing release job MUST regenerate SHA256SUMS.txt over
+      # the final signed ZIP so updater SHA-256 verification matches the published download.
       - name: Upload Unsigned Release Artifact (SignPath Handoff)
         uses: actions/upload-artifact@v4
         with:

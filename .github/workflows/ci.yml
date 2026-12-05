@@ -26,9 +26,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: "npm"
       - name: Install Frontend Dependencies
-        shell: pwsh
-        run: if (Test-Path package-lock.json) { npm ci } else { npm install }
+        run: npm ci
       - name: Run Unified Quality Gates
         run: cargo xtask ci
 
@@ -46,9 +46,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: "npm"
       - name: Install Frontend Dependencies
-        shell: pwsh
-        run: if (Test-Path package-lock.json) { npm ci } else { npm install }
+        run: npm ci
       - name: Install msedgedriver & tauri-driver
         shell: pwsh
         run: |

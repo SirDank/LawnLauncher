@@ -1,12 +1,17 @@
 <script lang="ts">
   import {
+    AlertTriangle,
     Bot,
     Globe,
+    History,
     Network,
     Play,
     Radio,
+    RotateCcw,
+    ShieldAlert,
     ShieldCheck,
-    SlidersHorizontal
+    SlidersHorizontal,
+    X
   } from "lucide-svelte";
   import { formatDuration } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
@@ -94,6 +99,89 @@
 
 {#if launcher.bootstrap && launcher.config}
   <div class="space-y-5">
+    {#if launcher.showLkgRollbackBanner && launcher.lastSessionOutcome && launcher.bootstrap.latest_lkg}
+      <section
+        aria-label="Last-Known-Good crash rollback suggestion"
+        class="rounded-[4px] border border-[var(--status-warning)] bg-[var(--bg-card)] px-4 py-3.5"
+      >
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex items-start gap-2.5 text-[13px]">
+            <AlertTriangle size={16} class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
+            <div>
+              <div class="font-semibold text-[var(--fg-primary)]">
+                GW1 exited early ({formatDuration(launcher.lastSessionOutcome.duration_secs)}
+                {launcher.lastSessionOutcome.exit_code !== null
+                  ? `, exit code ${launcher.lastSessionOutcome.exit_code}`
+                  : ""})
+              </div>
+              <p class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
+                Your active profile has a verified Last-Known-Good snapshot ({launcher.bootstrap.latest_lkg.enabled_mod_ids.length}
+                mod(s) from a {formatDuration(launcher.bootstrap.latest_lkg.session_duration_secs)} clean run).
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onclick={async () => {
+                await launcher.rollbackLkg();
+                await launcher.dismissSessionBanner();
+              }}
+              class="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3 py-1.5 text-[12px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
+            >
+              <History size={13} />
+              Restore Last-Known-Good Profile
+            </button>
+            <button
+              type="button"
+              onclick={async () => {
+                await launcher.panicReset();
+                await launcher.dismissSessionBanner();
+              }}
+              class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--status-critical)] px-3 py-1.5 text-[12px] font-medium text-[var(--status-critical)] hover:bg-[var(--hover-subtle)]"
+            >
+              <RotateCcw size={13} />
+              Panic Vanilla Reset
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss rollback suggestion"
+              onclick={() => launcher.dismissSessionBanner()}
+              class="rounded-[4px] p-1 text-[var(--fg-secondary)] hover:bg-[var(--hover-subtle)]"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      </section>
+    {/if}
+
+    {#if launcher.proxyWarningMessage}
+      <section
+        aria-label="Proxy DLL load warning"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--status-warning)] bg-[var(--bg-card)] px-4 py-3 text-[13px]"
+      >
+        <div class="flex items-start gap-2.5">
+          <AlertTriangle size={16} class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
+          <div>
+            <span class="font-semibold text-[var(--fg-primary)]">Proxy DLL load warning</span>
+            <span class="ml-1.5 text-[var(--fg-secondary)]">
+              Required module failed to load in the last session: {launcher.proxyWarningMessage}. Check
+              Diagnostics &rarr; <code class="mono text-[12px]">dinput8-proxy.log</code>.
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onclick={() => (launcher.activeTab = "diagnostics")}
+          class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
+        >
+          Open Diagnostics
+        </button>
+      </section>
+    {/if}
+
     <!-- 4-Mode Segmented Launcher Bar -->
     <section aria-label="Launch mode selection">
       <div
@@ -221,10 +309,28 @@
                     {/if}
                   </div>
                   <p class="mt-1 text-[12px] text-[var(--fg-secondary)]">
-                    Sets HKCU GAME_DATA_DIR first (0-UAC); prompts UAC only if EABackgroundService needs restart.
+                    Sets HKCU GAME_DATA_DIR &amp; cycles EADesktop (0-UAC); on-demand UAC available below if EA Background Service caches the old environment.
                   </p>
                 </button>
               </div>
+
+              {#if launcher.config.official_ea_modded}
+                <div class="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3.5 py-2.5">
+                  <div class="min-w-0 flex-1 text-[12px] text-[var(--fg-secondary)]">
+                    <span class="font-medium text-[var(--fg-primary)]">Mods not loading via EA App?</span>
+                    If unprivileged <code class="mono text-[11px]">EADesktop.exe</code> refresh didn&apos;t pick up
+                    <code class="mono text-[11px]">GAME_DATA_DIR</code>, restart the EA service once with UAC.
+                  </div>
+                  <button
+                    type="button"
+                    onclick={() => launcher.restartEaServiceUac()}
+                    class="inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
+                  >
+                    <ShieldAlert size={13} class="text-[var(--status-warning)]" />
+                    Restart EABackgroundService (Admin UAC)
+                  </button>
+                </div>
+              {/if}
             </div>
           {:else if launcher.activeMode === "offline_ai"}
             <div class="space-y-4">

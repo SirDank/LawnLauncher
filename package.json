@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "npm --workspace=apps/desktop run dev",
     "build": "npm --workspace=apps/desktop run build",
-    "lint": "npm --workspace=apps/desktop run check"
+    "lint": "npm --workspace=apps/desktop run check",
+    "test": "npm --workspace=apps/desktop run test"
   }
 }

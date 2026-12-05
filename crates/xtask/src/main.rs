@@ -6,6 +6,7 @@ use anyhow::{bail, Context, Result};
 use gw1_assets::manifest::ModsManifest;
 use gw1_assets::MAX_RELEASE_ASSET_BYTES;
 use gw1_core::hash::sha256_file;
+use std::collections::HashSet;
 use std::env;
 use std::fs::{self, File};
 use std::io;
@@ -14,6 +15,8 @@ use std::process::Command;
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
+
+const MAX_PORTABLE_ZIP_BYTES: u64 = 50 * 1024 * 1024; // 50 MiB SignPath-clean app ZIP cap
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -60,15 +63,31 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
     args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
 
+fn resolve_program_name(program: &str) -> &str {
+    #[cfg(windows)]
+    {
+        match program {
+            "npm" => "npm.cmd",
+            "npx" => "npx.cmd",
+            other => other,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        program
+    }
+}
+
 fn run_step(cwd: &Path, program: &str, args: &[&str]) -> Result<()> {
-    println!(">> [{program} {}]", args.join(" "));
-    let status = Command::new(program)
+    let resolved = resolve_program_name(program);
+    println!(">> [{resolved} {}]", args.join(" "));
+    let status = Command::new(resolved)
         .args(args)
         .current_dir(cwd)
         .status()
-        .with_context(|| format!("failed to launch '{program}'"))?;
+        .with_context(|| format!("failed to launch '{resolved}'"))?;
     if !status.success() {
-        bail!("step failed: {program} {}", args.join(" "));
+        bail!("step failed: {resolved} {}", args.join(" "));
     }
     Ok(())
 }
@@ -89,6 +108,7 @@ fn run_ci(root: &Path) -> Result<()> {
     )?;
     run_step(root, "cargo", &["deny", "check"])?;
     run_step(root, "npm", &["run", "lint"])?;
+    run_step(root, "npm", &["test"])?;
     run_step(root, "npm", &["run", "build"])?;
     run_step(root, "cargo", &["nextest", "run", "--workspace"])?;
     build_sidecars(root)?;
@@ -128,7 +148,63 @@ fn build_sidecars(root: &Path) -> Result<()> {
     Ok(())
 }
 
+fn verify_production_tauri_hardening(root: &Path) -> Result<()> {
+    // Refuse to build portable release if dev-only mcp-bridge feature is requested via env.
+    if let Ok(features) = env::var("CARGO_FEATURES") {
+        if features.split([',', ' ']).any(|f| f.trim() == "mcp-bridge") {
+            bail!("refusing to build portable release with dev-only 'mcp-bridge' feature enabled");
+        }
+    }
+
+    let conf_path = root
+        .join("apps")
+        .join("desktop")
+        .join("src-tauri")
+        .join("tauri.conf.json");
+    let raw = fs::read_to_string(&conf_path)
+        .with_context(|| format!("failed reading {}", conf_path.display()))?;
+    let json: serde_json::Value = serde_json::from_str(&raw)?;
+    if json
+        .get("app")
+        .and_then(|a| a.get("withGlobalTauri"))
+        .and_then(|v| v.as_bool())
+        != Some(false)
+    {
+        bail!("production tauri.conf.json must set app.withGlobalTauri = false");
+    }
+    if json
+        .get("bundle")
+        .and_then(|b| b.get("active"))
+        .and_then(|v| v.as_bool())
+        != Some(false)
+    {
+        bail!("production tauri.conf.json must lock bundle.active = false");
+    }
+    Ok(())
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in WalkDir::new(src).into_iter().filter_map(|e| e.ok()) {
+        let rel = entry.path().strip_prefix(src)?;
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let target = dst.join(rel);
+        if entry.file_type().is_dir() {
+            fs::create_dir_all(&target)?;
+        } else if entry.file_type().is_file() {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
 fn package_portable(root: &Path, tag: &str) -> Result<()> {
+    verify_production_tauri_hardening(root)?;
     build_sidecars(root)?;
 
     // Strict zero-installer portability: build via Tauri v2 CLI with --no-bundle so
@@ -157,6 +233,11 @@ fn package_portable(root: &Path, tag: &str) -> Result<()> {
         stage_dir.join("mods-manifest.json"),
     )?;
     fs::copy(root.join("LICENSE"), stage_dir.join("LICENSE"))?;
+    let notices = root.join("THIRD-PARTY-NOTICES.md");
+    if !notices.is_file() {
+        bail!("missing required {}", notices.display());
+    }
+    fs::copy(&notices, stage_dir.join("THIRD-PARTY-NOTICES.md"))?;
 
     let proxy_dll = root.join("target").join("release").join("dinput8.dll");
     if !proxy_dll.is_file() {
@@ -179,12 +260,48 @@ fn package_portable(root: &Path, tag: &str) -> Result<()> {
         stage_dir.join("tools").join("gw1-frosty-worker.exe"),
     )?;
 
-    // Enforce zero installer artifacts in dist/
+    // Copy optional locally staged Frosty SDK runtime DLLs & Profiles/ into tools/
+    let worker_lib = root.join("sidecars").join("gw1-frosty-worker").join("lib");
+    if worker_lib.is_dir() {
+        for entry in fs::read_dir(&worker_lib)? {
+            let entry = entry?;
+            let path = entry.path();
+            let name = entry.file_name();
+            if path.is_file()
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("dll"))
+                    .unwrap_or(false)
+            {
+                fs::copy(&path, stage_dir.join("tools").join(&name))?;
+            } else if path.is_dir() && name.to_string_lossy().eq_ignore_ascii_case("Profiles") {
+                copy_dir_recursive(&path, &stage_dir.join("tools").join("Profiles"))?;
+            }
+        }
+    }
+
+    // Enforce zero installer artifacts in dist/ and zero 3rd-party mods/hook DLLs in stage_dir/
     for entry in WalkDir::new(&dist_dir).into_iter().filter_map(|e| e.ok()) {
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if name.ends_with(".msi") || name.ends_with("-setup.exe") {
             bail!(
                 "forbidden installer artifact detected in dist/: {}",
+                entry.path().display()
+            );
+        }
+    }
+    for entry in WalkDir::new(&stage_dir).into_iter().filter_map(|e| e.ok()) {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.ends_with(".fbmod")
+            || name.contains("gardengate")
+            || name.contains("cypress")
+            || name.contains("map-loader")
+            || name.contains("maploader")
+            || name.contains("cameratools")
+        {
+            bail!(
+                "forbidden third-party mod or hook DLL in signed portable staging dir: {}",
                 entry.path().display()
             );
         }
@@ -206,6 +323,15 @@ fn package_portable(root: &Path, tag: &str) -> Result<()> {
         }
     }
     zip.finish()?;
+
+    let zip_size = fs::metadata(&zip_path)?.len();
+    if zip_size > MAX_PORTABLE_ZIP_BYTES {
+        bail!(
+            "portable ZIP '{}' is {} bytes, exceeding the 50 MiB app-only cap",
+            zip_name,
+            zip_size
+        );
+    }
 
     let sha = sha256_file(&zip_path)?;
     fs::write(
@@ -248,19 +374,95 @@ fn verify_portable_isolation(root: &Path) -> Result<()> {
     Ok(())
 }
 
+fn validate_redistribution_entry(
+    id: &str,
+    sha256: &str,
+    redistribution: Option<&gw1_assets::manifest::RedistributionMetadata>,
+) -> Result<()> {
+    if let Some(meta) = redistribution {
+        if !gw1_assets::manifest::VALID_REDISTRIBUTION_STATUSES
+            .contains(&meta.permission_status.as_str())
+        {
+            bail!(
+                "asset '{id}' has unrecognized redistribution.permission_status '{}'",
+                meta.permission_status
+            );
+        }
+        let blocked = matches!(
+            meta.permission_status.as_str(),
+            "prohibited" | "denied" | "local_import_only"
+        );
+        if blocked && sha256 != "pending_staging" {
+            bail!(
+                "asset '{id}' is marked redistribution.permission_status='{}' and cannot be staged or hosted",
+                meta.permission_status
+            );
+        }
+    }
+    Ok(())
+}
+
+fn ensure_allowed_for_staging(
+    id: &str,
+    redistribution: Option<&gw1_assets::manifest::RedistributionMetadata>,
+) -> Result<()> {
+    if let Some(meta) = redistribution {
+        if !gw1_assets::manifest::ALLOWED_FOR_HOSTING_STATUSES
+            .contains(&meta.permission_status.as_str())
+        {
+            bail!(
+                "refusing to stage asset '{id}' with redistribution.permission_status='{}' (explicit hosting permission required)",
+                meta.permission_status
+            );
+        }
+    }
+    Ok(())
+}
+
 fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Result<()> {
     let manifest_path = root.join("mods-manifest.json");
     let mut manifest = ModsManifest::load(&manifest_path)?;
 
-    if check_only || staged_dir.is_none() {
-        for m in &manifest.mods {
-            if m.size_bytes >= MAX_RELEASE_ASSET_BYTES {
+    let mut seen_ids = HashSet::new();
+    let mut mod_ids = HashSet::new();
+    for t in &manifest.tools {
+        if !seen_ids.insert(t.id.as_str()) {
+            bail!("duplicate asset id '{}' in mods-manifest.json", t.id);
+        }
+        if t.size_bytes >= MAX_RELEASE_ASSET_BYTES {
+            bail!(
+                "tool '{}' exceeds 2,000,000,000-byte GitHub Release cap",
+                t.id
+            );
+        }
+        validate_redistribution_entry(&t.id, &t.sha256, t.redistribution.as_ref())?;
+    }
+    for m in &manifest.mods {
+        if !seen_ids.insert(m.id.as_str()) {
+            bail!("duplicate asset id '{}' in mods-manifest.json", m.id);
+        }
+        mod_ids.insert(m.id.as_str());
+        if m.size_bytes >= MAX_RELEASE_ASSET_BYTES {
+            bail!(
+                "mod '{}' exceeds 2,000,000,000-byte GitHub Release cap",
+                m.id
+            );
+        }
+        validate_redistribution_entry(&m.id, &m.sha256, m.redistribution.as_ref())?;
+    }
+    for m in &manifest.mods {
+        for conflict_id in &m.guardrails.conflicts_with {
+            if !mod_ids.contains(conflict_id.as_str()) {
                 bail!(
-                    "mod '{}' exceeds 2,000,000,000-byte GitHub Release cap",
-                    m.id
+                    "mod '{}' references unknown conflicts_with id '{}'",
+                    m.id,
+                    conflict_id
                 );
             }
         }
+    }
+
+    if check_only || staged_dir.is_none() {
         println!(
             "Validated mods-manifest.json (schema v{}, {} tools, {} mods).",
             manifest.schema_version,
@@ -274,6 +476,7 @@ fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Res
     for tool in &mut manifest.tools {
         let p = dir.join(&tool.asset_filename);
         if p.is_file() {
+            ensure_allowed_for_staging(&tool.id, tool.redistribution.as_ref())?;
             let len = fs::metadata(&p)?.len();
             if len >= MAX_RELEASE_ASSET_BYTES {
                 bail!(
@@ -289,6 +492,7 @@ fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Res
     for m in &mut manifest.mods {
         let p = dir.join(&m.asset_filename);
         if p.is_file() {
+            ensure_allowed_for_staging(&m.id, m.redistribution.as_ref())?;
             let len = fs::metadata(&p)?.len();
             if len >= MAX_RELEASE_ASSET_BYTES {
                 bail!("mod {} exceeds 2,000,000,000-byte cap", m.asset_filename);

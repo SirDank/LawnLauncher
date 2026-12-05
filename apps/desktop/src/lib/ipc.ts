@@ -223,6 +223,20 @@ export async function applyAppUpdate(
   return mockBackend.applyMockAppUpdate();
 }
 
+export async function restartEaBackgroundServiceUac(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("restart_ea_background_service_uac");
+  }
+  return mockBackend.restartEaBackgroundServiceUac();
+}
+
+export async function dismissLastSessionOutcome(): Promise<void> {
+  if (isTauriRuntime()) {
+    return invoke<void>("dismiss_last_session_outcome");
+  }
+  mockBackend.dismissLastSessionOutcome();
+}
+
 export async function rollbackAppVersion(): Promise<string[]> {
   if (isTauriRuntime()) {
     return invoke<string[]>("rollback_app_version");
@@ -234,6 +248,7 @@ export async function subscribeTauriEvents(handlers: {
   onFrostyProgress: (ev: FrostyProgressEvent) => void;
   onAssetProgress: (ev: DownloadProgress) => void;
   onThemeChanged: (ev: OsThemePayload) => void;
+  onLaunchFinished?: (ev: LaunchSessionOutcome) => void;
 }): Promise<UnlistenFn> {
   if (!isTauriRuntime()) {
     return () => {};
@@ -241,7 +256,8 @@ export async function subscribeTauriEvents(handlers: {
   const unlisteners = await Promise.all([
     listen<FrostyProgressEvent>("frosty://progress", (e) => handlers.onFrostyProgress(e.payload)),
     listen<DownloadProgress>("assets://progress", (e) => handlers.onAssetProgress(e.payload)),
-    listen<OsThemePayload>("theme://changed", (e) => handlers.onThemeChanged(e.payload))
+    listen<OsThemePayload>("theme://changed", (e) => handlers.onThemeChanged(e.payload)),
+    listen<LaunchSessionOutcome>("launch://finished", (e) => handlers.onLaunchFinished?.(e.payload))
   ]);
   return () => {
     for (const unlisten of unlisteners) {

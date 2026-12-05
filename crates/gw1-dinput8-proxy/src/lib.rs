@@ -5,20 +5,22 @@
 pub mod manifest;
 
 pub use manifest::{
-    verify_dll_digest, CompanionDllSpec, LaunchManifest, LoadTiming, ProxyError, ServerBackendKind,
-    ServerBackendSpec, LAUNCH_MANIFEST_FILENAME,
+    proxy_status_path_for_log, verify_dll_digest, write_proxy_status_report, CompanionDllSpec,
+    LaunchManifest, LoadTiming, ProxyDllFailure, ProxyError, ProxyStatusReport, ServerBackendKind,
+    ServerBackendSpec, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
 };
 
 #[cfg(windows)]
 mod win32_proxy {
     use crate::manifest::{
-        verify_dll_digest, LaunchManifest, LoadTiming, LAUNCH_MANIFEST_FILENAME,
+        verify_dll_digest, write_proxy_status_report, LaunchManifest, LoadTiming, ProxyDllFailure,
+        ProxyStatusReport, LAUNCH_MANIFEST_FILENAME,
     };
     use std::ffi::c_void;
     use std::fs::OpenOptions;
     use std::io::Write;
     use std::path::{Path, PathBuf};
-    use std::sync::{Once, OnceLock};
+    use std::sync::{Arc, Mutex, Once, OnceLock};
     use std::thread;
     use std::time::Duration;
     use windows_sys::core::HRESULT;
@@ -138,7 +140,33 @@ mod win32_proxy {
         path.parent().map(Path::to_path_buf)
     }
 
-    fn load_verified_dll(dll_path: &str, expected_sha256: &str, log_path: &Path) {
+    fn record_required_failure(
+        status: &Arc<Mutex<ProxyStatusReport>>,
+        log_path: &Path,
+        id: &str,
+        dll_path: &str,
+        reason: String,
+    ) {
+        if let Ok(mut guard) = status.lock() {
+            guard.ok = false;
+            guard.failures.push(ProxyDllFailure {
+                id: id.to_string(),
+                dll_path: dll_path.to_string(),
+                reason,
+                required: true,
+            });
+            let _ = write_proxy_status_report(log_path, &guard);
+        }
+    }
+
+    fn load_verified_dll(
+        id: &str,
+        dll_path: &str,
+        expected_sha256: &str,
+        required: bool,
+        log_path: &Path,
+        status: &Arc<Mutex<ProxyStatusReport>>,
+    ) {
         let path = Path::new(dll_path);
         match verify_dll_digest(path, expected_sha256) {
             Ok(()) => {
@@ -146,13 +174,21 @@ mod win32_proxy {
                 // SAFETY: `wide` is a NUL-terminated UTF-16 path verified by SHA-256 above.
                 let handle = unsafe { LoadLibraryW(wide.as_ptr()) };
                 if handle.is_null() {
-                    append_log(log_path, &format!("LoadLibraryW failed for {dll_path}"));
+                    let msg = format!("LoadLibraryW failed for {dll_path}");
+                    append_log(log_path, &msg);
+                    if required {
+                        record_required_failure(status, log_path, id, dll_path, msg);
+                    }
                 } else {
                     append_log(log_path, &format!("Loaded verified DLL: {dll_path}"));
                 }
             }
             Err(err) => {
-                append_log(log_path, &format!("Blocked DLL load ({dll_path}): {err}"));
+                let msg = format!("Blocked DLL load ({dll_path}): {err}");
+                append_log(log_path, &msg);
+                if required {
+                    record_required_failure(status, log_path, id, dll_path, msg);
+                }
             }
         }
     }
@@ -183,6 +219,16 @@ mod win32_proxy {
             } else {
                 PathBuf::from(&manifest.log_path)
             };
+            let status_report = Arc::new(Mutex::new(ProxyStatusReport {
+                session_id: manifest.session_id.clone(),
+                mode: manifest.mode.clone(),
+                ok: true,
+                failures: Vec::new(),
+            }));
+            if let Ok(guard) = status_report.lock() {
+                let _ = write_proxy_status_report(&log_path, &guard);
+            }
+
             append_log(
                 &log_path,
                 &format!(
@@ -192,37 +238,60 @@ mod win32_proxy {
             );
 
             if let Err(err) = manifest.validate() {
-                append_log(&log_path, &format!("Manifest rejected: {err}"));
+                let msg = format!("Manifest rejected: {err}");
+                append_log(&log_path, &msg);
+                record_required_failure(
+                    &status_report,
+                    &log_path,
+                    "launch_manifest",
+                    &manifest_path.to_string_lossy(),
+                    msg,
+                );
                 return;
             }
 
             if let Some(backend) = manifest.server_backend.clone() {
+                let backend_id = format!("{:?}", backend.kind).to_ascii_lowercase();
                 append_log(
                     &log_path,
                     &format!("Loading exclusive server backend: {:?}", backend.kind),
                 );
-                load_verified_dll(&backend.dll_path, &backend.expected_sha256, &log_path);
+                load_verified_dll(
+                    &backend_id,
+                    &backend.dll_path,
+                    &backend.expected_sha256,
+                    true,
+                    &log_path,
+                    &status_report,
+                );
             }
 
             for companion in manifest.companions {
                 match companion.load_timing {
                     LoadTiming::Immediate => {
                         load_verified_dll(
+                            &companion.id,
                             &companion.dll_path,
                             &companion.expected_sha256,
+                            companion.required,
                             &log_path,
+                            &status_report,
                         );
                     }
                     LoadTiming::DelayedMs => {
                         let log_clone = log_path.clone();
+                        let status_clone = Arc::clone(&status_report);
                         thread::spawn(move || {
                             if companion.delay_ms > 0 {
                                 thread::sleep(Duration::from_millis(companion.delay_ms));
                             }
                             load_verified_dll(
+                                &companion.id,
                                 &companion.dll_path,
                                 &companion.expected_sha256,
+                                companion.required,
                                 &log_clone,
+                                &status_clone,
                             );
                         });
                     }
@@ -242,7 +311,7 @@ mod win32_proxy {
     }
 
     #[no_mangle]
-    pub unsafe extern "system" fn DllMain(
+    unsafe extern "system" fn DllMain(
         hinst_dll: HMODULE,
         fdw_reason: u32,
         _lpv_reserved: *mut c_void,

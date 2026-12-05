@@ -2,6 +2,7 @@ import {
   applyAppUpdate,
   checkAppUpdate,
   createModProfile,
+  dismissLastSessionOutcome,
   downloadManifestAsset,
   evaluateLaunchGuardrails,
   exportDiagnosticsArchive,
@@ -13,6 +14,7 @@ import {
   pickAndImportLocalMod,
   pickGw1Folder,
   reorderProfileMods,
+  restartEaBackgroundServiceUac,
   rollbackAppVersion,
   rollbackLkgProfile,
   runPanicVanillaReset,
@@ -20,6 +22,7 @@ import {
   setModeAndProfile,
   toggleProfileMod
 } from "./ipc";
+import { collectAutoSetupAssetIds, shouldShowLkgRollbackBanner } from "./rules";
 import type {
   AppConfig,
   AppUpdateCheck,
@@ -122,6 +125,18 @@ class LauncherStore {
     })()
   );
 
+  showLkgRollbackBanner = $derived<boolean>(
+    shouldShowLkgRollbackBanner(this.lastSessionOutcome, this.bootstrap?.latest_lkg ?? null)
+  );
+
+  proxyWarningMessage = $derived<string | null>(
+    (() => {
+      const ps = this.lastSessionOutcome?.proxy_status;
+      if (!ps || ps.ok || !ps.failures.length) return null;
+      return ps.failures.map((f) => `${f.id} (${f.reason})`).join(", ");
+    })()
+  );
+
   async init() {
     this.loading = true;
     try {
@@ -130,16 +145,26 @@ class LauncherStore {
       this.diagnostics = await getDiagnostics();
       this.logContent = await getLogTail(this.selectedLog);
 
+      if (this.bootstrap.last_session_outcome) {
+        this.lastSessionOutcome = this.bootstrap.last_session_outcome;
+      }
+      if (this.bootstrap.last_launch_error) {
+        this.notify("error", `Last launch failed: ${this.bootstrap.last_launch_error}`);
+      } else if (this.proxyWarningMessage) {
+        this.notify(
+          "warning",
+          `Proxy DLL reported required module failure(s): ${this.proxyWarningMessage}`
+        );
+      }
+
       if (this.bootstrap.boot_recovery.recovered) {
         this.notify("warning", this.bootstrap.boot_recovery.summary);
       }
 
-      // Check whether any auto_on_setup core assets need background verification
-      const missingCore = this.bootstrap.mods.filter(
-        (m) => m.download_policy === "auto_on_setup" && !m.installed
-      );
-      if (missingCore.length > 0 && this.bootstrap.config.auto_fetch_core_assets) {
-        this.runCoreAssetBackgroundFetch(missingCore.map((m) => m.id));
+      // Check whether any auto_on_setup core mods or tools with staged hashes need background fetch
+      const missingReady = collectAutoSetupAssetIds(this.bootstrap.mods, this.bootstrap.tools);
+      if (missingReady.length > 0 && this.bootstrap.config.auto_fetch_core_assets) {
+        this.runCoreAssetBackgroundFetch(missingReady);
       }
     } catch (err) {
       this.notify("error", `Failed to initialize LawnLauncher: ${String(err)}`);
@@ -332,10 +357,12 @@ class LauncherStore {
       this.logContent = await getLogTail(this.selectedLog);
 
       this.notify(
-        "success",
-        outcome.qualified_for_lkg
-          ? `GW1 exited cleanly (${outcome.duration_secs}s). Recorded Last-Known-Good profile snapshot.`
-          : `GW1 launch sequence completed (${this.formatMode(this.activeMode)}).`
+        outcome.proxy_status && !outcome.proxy_status.ok ? "warning" : "success",
+        outcome.proxy_status && !outcome.proxy_status.ok
+          ? `GW1 exited, but proxy reported DLL failure(s): ${outcome.proxy_status.failures.map((f) => f.id).join(", ")}`
+          : outcome.qualified_for_lkg
+            ? `GW1 exited cleanly (${outcome.duration_secs}s). Recorded Last-Known-Good profile snapshot.`
+            : `GW1 launch sequence completed (${this.formatMode(this.activeMode)}).`
       );
     } catch (err) {
       this.notify("error", `Launch failed: ${String(err)}`);
@@ -347,11 +374,66 @@ class LauncherStore {
     }
   }
 
+  async handleLaunchFinishedEvent(outcome: LaunchSessionOutcome) {
+    this.lastSessionOutcome = outcome;
+    this.bootstrap = await getBootstrapState();
+    this.diagnostics = await getDiagnostics();
+    this.logContent = await getLogTail(this.selectedLog);
+  }
+
+  async dismissSessionBanner() {
+    this.lastSessionOutcome = null;
+    await dismissLastSessionOutcome();
+    if (this.bootstrap) {
+      this.bootstrap = {
+        ...this.bootstrap,
+        last_session_outcome: null,
+        last_launch_error: null
+      };
+    }
+  }
+
+  async restartEaServiceUac() {
+    try {
+      const ok = await restartEaBackgroundServiceUac();
+      this.logContent = await getLogTail(this.selectedLog);
+      this.notify(
+        ok ? "success" : "warning",
+        ok
+          ? "Restarted EABackgroundService via on-demand UAC. Launch Official EA Modded now."
+          : "EABackgroundService restart was canceled or unavailable on this platform."
+      );
+    } catch (err) {
+      this.notify("error", `EABackgroundService restart failed: ${String(err)}`);
+    }
+  }
+
+  async verifyAndFetchTools() {
+    if (!this.bootstrap) return;
+    const readyTools = this.bootstrap.tools.filter(
+      (t) => !t.installed && t.sha256 && t.sha256 !== "pending_staging"
+    );
+    if (readyTools.length === 0) {
+      const pendingCount = this.bootstrap.tools.filter(
+        (t) => !t.installed && t.sha256 === "pending_staging"
+      ).length;
+      this.notify(
+        "info",
+        pendingCount > 0
+          ? `All staged tools are present (${pendingCount} tool asset(s) still awaiting mod-assets release staging).`
+          : "All manifest tools are installed and verified."
+      );
+      return;
+    }
+    await this.runCoreAssetBackgroundFetch(readyTools.map((t) => t.id));
+  }
+
   restoreFromSimulatedTray() {
     this.trayResidentActive = false;
   }
 
   async runCoreAssetBackgroundFetch(assetIds: string[]) {
+    if (assetIds.length === 0) return;
     this.coreFetchBanner = {
       visible: true,
       running: true,
@@ -361,6 +443,7 @@ class LauncherStore {
       error: null
     };
     let done = 0;
+    const errors: string[] = [];
     for (const id of assetIds) {
       try {
         await downloadManifestAsset(id, (p) => {
@@ -372,16 +455,19 @@ class LauncherStore {
         done += 1;
         this.coreFetchBanner = { ...this.coreFetchBanner, completedCount: done };
       } catch (err) {
-        this.coreFetchBanner = {
-          ...this.coreFetchBanner,
-          running: false,
-          error: String(err)
-        };
-        return;
+        errors.push(`${id}: ${String(err)}`);
       }
     }
-    this.coreFetchBanner = { ...this.coreFetchBanner, running: false, visible: false };
     this.bootstrap = await getBootstrapState();
+    if (errors.length > 0) {
+      this.coreFetchBanner = {
+        ...this.coreFetchBanner,
+        running: false,
+        error: `${errors.length} asset(s) failed (${errors[0]})`
+      };
+      return;
+    }
+    this.coreFetchBanner = { ...this.coreFetchBanner, running: false, visible: false };
     this.notify("success", "Core Pack and third-party DLL tools verified.");
   }
 

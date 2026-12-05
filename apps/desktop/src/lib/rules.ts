@@ -1,4 +1,10 @@
-import type { ModProfile, ModRecord } from "./types";
+import type {
+  LaunchSessionOutcome,
+  LkgSnapshot,
+  ModProfile,
+  ModRecord,
+  ToolStatusRecord
+} from "./types";
 
 export type ModFilterTab = "all" | "core" | "heavy" | "local" | "enabled";
 
@@ -55,6 +61,39 @@ export function filterAndSortMods(
     if (a.enabled && b.enabled) return a.loadOrder - b.loadOrder;
     return a.mod.name.localeCompare(b.mod.name);
   });
+}
+
+/**
+ * Collects auto_on_setup Core mods and tools that are not yet installed and already have
+ * a staged SHA-256 hash (quietly skipping `pending_staging` entries without false errors).
+ */
+export function collectAutoSetupAssetIds(
+  mods: ModRecord[],
+  tools: ToolStatusRecord[]
+): string[] {
+  const isReadyToFetch = (item: {
+    download_policy: string;
+    installed: boolean;
+    sha256: string;
+  }) =>
+    item.download_policy === "auto_on_setup" &&
+    !item.installed &&
+    Boolean(item.sha256) &&
+    item.sha256 !== "pending_staging";
+
+  return [...tools.filter(isReadyToFetch).map((t) => t.id), ...mods.filter(isReadyToFetch).map((m) => m.id)];
+}
+
+/**
+ * Shows the automatic LKG Crash Rollback banner when a session exited abnormally or under 45s
+ * (`!qualified_for_lkg`) and a Last-Known-Good snapshot exists for the active profile.
+ */
+export function shouldShowLkgRollbackBanner(
+  outcome: LaunchSessionOutcome | null,
+  latestLkg: LkgSnapshot | null
+): boolean {
+  if (!outcome || !latestLkg) return false;
+  return !outcome.qualified_for_lkg && (outcome.exit_code !== 0 || outcome.duration_secs < 45);
 }
 
 export function formatCategoryLabel(category: string): string {

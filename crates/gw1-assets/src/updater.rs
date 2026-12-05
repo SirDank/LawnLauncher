@@ -19,6 +19,7 @@ pub const APP_OWNED_RELPATHS: &[&str] = &[
     "lawnlauncher.exe",
     "mods-manifest.json",
     "LICENSE",
+    "THIRD-PARTY-NOTICES.md",
     "tools/dinput8.dll",
     "tools/gw1-frosty-worker.exe",
 ];
@@ -259,7 +260,7 @@ $ParentPid = {parent_pid}
 while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {{
     Start-Sleep -Milliseconds 250
 }}
-$AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
+$AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
 foreach ($rel in $AppOwned) {{
     $src = Join-Path '{staged}' $rel
     if (Test-Path -LiteralPath $src) {{
@@ -294,7 +295,7 @@ $ParentPid = {parent_pid}
 while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {{
     Start-Sleep -Milliseconds 250
 }}
-$AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
+$AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
 foreach ($rel in $AppOwned) {{
     $dst = Join-Path '{root}' $rel
     $bak = "$dst.bak"

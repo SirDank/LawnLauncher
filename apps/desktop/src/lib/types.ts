@@ -38,6 +38,20 @@ export interface ModRecord {
   touched_assets: string[];
 }
 
+export interface ToolStatusRecord {
+  id: string;
+  name: string;
+  version: string;
+  license: string;
+  asset_filename: string;
+  install_relpath: string;
+  size_bytes: number;
+  sha256: string;
+  download_policy: string;
+  verification_status: string;
+  installed: boolean;
+}
+
 export interface ProfileModEntry {
   mod_id: string;
   enabled: boolean;
@@ -72,6 +86,7 @@ export interface AppConfig {
   gw1_install_dir: string | null;
   active_mode: LaunchMode;
   official_ea_modded: boolean;
+  auto_restart_ea_service_uac: boolean;
   mode_profiles: {
     map: Record<LaunchMode, string>;
   };
@@ -139,10 +154,13 @@ export interface BootstrapPayload {
   discovery: DiscoveryReport;
   boot_recovery: RecoveryReport;
   mods: ModRecord[];
+  tools: ToolStatusRecord[];
   profiles: ModProfile[];
   offline_presets: OfflineMapPreset[];
   rollback_app_available: boolean;
   latest_lkg: LkgSnapshot | null;
+  last_session_outcome: LaunchSessionOutcome | null;
+  last_launch_error: string | null;
 }
 
 export interface FrostyProgressEvent {
@@ -164,11 +182,26 @@ export interface DownloadProgress {
   status: string;
 }
 
+export interface ProxyDllFailure {
+  id: string;
+  dll_path: string;
+  reason: string;
+  required: boolean;
+}
+
+export interface ProxyStatusReport {
+  session_id: string;
+  mode: string;
+  ok: boolean;
+  failures: ProxyDllFailure[];
+}
+
 export interface LaunchSessionOutcome {
   session_id: string;
   exit_code: number | null;
   duration_secs: number;
   qualified_for_lkg: boolean;
+  proxy_status?: ProxyStatusReport | null;
 }
 
 export interface HealthCheckItem {

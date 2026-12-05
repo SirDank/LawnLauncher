@@ -8,10 +8,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 pub const LAUNCH_MANIFEST_FILENAME: &str = "launch_manifest.json";
+pub const PROXY_STATUS_FILENAME: &str = "proxy_status.json";
 
 #[derive(Debug, Error)]
 pub enum ProxyError {
@@ -79,6 +80,49 @@ pub struct LaunchManifest {
     pub server_backend: Option<ServerBackendSpec>,
     #[serde(default)]
     pub companions: Vec<CompanionDllSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyDllFailure {
+    pub id: String,
+    pub dll_path: String,
+    pub reason: String,
+    pub required: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProxyStatusReport {
+    pub session_id: String,
+    pub mode: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub failures: Vec<ProxyDllFailure>,
+}
+
+/// Resolves `<AppRoot>\data\logs\proxy_status.json` next to the manifest's `log_path`.
+pub fn proxy_status_path_for_log(log_path: &Path) -> PathBuf {
+    log_path
+        .parent()
+        .map(|dir| dir.join(PROXY_STATUS_FILENAME))
+        .unwrap_or_else(|| PathBuf::from(PROXY_STATUS_FILENAME))
+}
+
+/// Atomically writes `proxy_status.json` so LawnLauncher can surface non-blocking warnings
+/// whenever a `required: true` DLL fails integrity verification or `LoadLibraryW`.
+pub fn write_proxy_status_report(
+    log_path: &Path,
+    report: &ProxyStatusReport,
+) -> Result<(), ProxyError> {
+    let target = proxy_status_path_for_log(log_path);
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = target.with_extension("json.tmp");
+    let encoded = serde_json::to_string_pretty(report)?;
+    std::fs::write(&tmp, encoded)?;
+    let _ = std::fs::rename(&tmp, &target).or_else(|_| std::fs::copy(&tmp, &target).map(|_| ()));
+    let _ = std::fs::remove_file(&tmp);
+    Ok(())
 }
 
 impl LaunchManifest {
