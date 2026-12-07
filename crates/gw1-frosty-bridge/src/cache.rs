@@ -7,7 +7,7 @@ use gw1_core::hash::sha256_file;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub const WORKER_PROTOCOL_VERSION: &str = "0.1.0-net48";
+pub const WORKER_PROTOCOL_VERSION: &str = "1.0.0-net48";
 
 #[derive(Debug, Clone)]
 pub struct BuildFingerprintInput {

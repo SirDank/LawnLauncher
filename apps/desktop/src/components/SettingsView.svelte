@@ -156,38 +156,6 @@
         <div class="flex items-center justify-between gap-4 py-3 first:pt-0">
           <div>
             <div class="text-[13px] font-medium text-[var(--fg-primary)]">
-              Destroy WebView2 to Tray on Game Launch (&lt; 10 MB RAM)
-            </div>
-            <div class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
-              Closes the WebView2 UI process while GW1 runs and recreates it cleanly from the tray when
-              the game exits.
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={launcher.config.tray_memory_drop}
-            aria-label="Toggle tray memory drop on launch"
-            onclick={() =>
-              launcher.config &&
-              launcher.updateConfig({ tray_memory_drop: !launcher.config.tray_memory_drop })}
-            class="relative inline-flex h-[20px] w-[38px] shrink-0 cursor-pointer items-center rounded-full border transition-colors {launcher.config
-              .tray_memory_drop
-              ? 'border-[var(--accent)] bg-[var(--accent)]'
-              : 'border-[var(--border-control)] bg-[var(--bg-panel)]'}"
-          >
-            <span
-              class="inline-block h-[14px] w-[14px] rounded-full transition-transform {launcher.config
-                .tray_memory_drop
-                ? 'translate-x-[20px] bg-[var(--accent-fg)]'
-                : 'translate-x-[2px] bg-[var(--fg-secondary)]'}"
-            ></span>
-          </button>
-        </div>
-
-        <div class="flex items-center justify-between gap-4 py-3">
-          <div>
-            <div class="text-[13px] font-medium text-[var(--fg-primary)]">
               Auto-verify Core Pack and third-party DLL tools
             </div>
             <div class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">

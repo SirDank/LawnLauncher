@@ -196,12 +196,12 @@
             role="tab"
             aria-selected={selected}
             onclick={() => launcher.selectMode(mode.id)}
-            class="flex flex-col items-start rounded-[4px] border px-3.5 py-3 text-left transition-colors {selected
+            class="flex items-center rounded-[4px] border px-3 py-2 text-left transition-colors {selected
               ? 'border-[var(--accent)] bg-[var(--bg-card)]'
               : 'border-[var(--border-control)] bg-[var(--bg-panel)] hover:bg-[var(--hover-subtle)]'}"
           >
             <div class="flex w-full items-center justify-between gap-2">
-              <span class="flex items-center gap-2 text-[14px] font-semibold text-[var(--fg-primary)]">
+              <span class="flex items-center gap-2 text-[13px] font-semibold text-[var(--fg-primary)]">
                 {#if mode.id === "official_ea"}
                   <Globe size={15} class={selected ? "text-[var(--accent)]" : "text-[var(--fg-secondary)]"} />
                 {:else if mode.id === "offline_ai"}
@@ -217,7 +217,6 @@
                 <span class="text-[11px] font-semibold text-[var(--accent)]">Active</span>
               {/if}
             </div>
-            <span class="mt-1 text-[12px] text-[var(--fg-secondary)]">{mode.subtitle}</span>
           </button>
         {/each}
       </div>
@@ -227,31 +226,24 @@
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
       <!-- Left: Contextual Mode Settings + Profile Binding -->
       <section class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-5 lg:col-span-8">
-        <!-- Mode-Bound Profile Bar -->
-        <div class="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-control)] pb-4">
+        <!-- Mode-Locked Preset Summary Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-control)] pb-4">
           <div class="min-w-[220px] flex-1">
-            <label
-              for="play-profile-select"
-              class="block text-[12px] font-medium text-[var(--fg-secondary)]"
-            >
-              Active Mod Profile ({launcher.formatMode(launcher.activeMode)})
-            </label>
-            <select
-              id="play-profile-select"
-              value={launcher.activeProfileId}
-              onchange={(e) => launcher.bindProfileToCurrentMode(e.currentTarget.value)}
-              class="mt-1.5 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
-            >
-              {#each launcher.bootstrap.profiles as profile (profile.id)}
-                <option value={profile.id}>
-                  {profile.name} ({profile.mods.filter((m) => m.enabled).length} enabled)
-                </option>
-              {/each}
-            </select>
+            <div class="text-[12px] font-medium text-[var(--fg-secondary)]">
+              Mod Preset ({launcher.formatMode(launcher.activeMode)})
+            </div>
+            <div class="mt-0.5 flex flex-wrap items-baseline gap-2">
+              <span class="text-[14px] font-semibold text-[var(--fg-primary)]">
+                {launcher.activeProfile?.name ?? "Default"}
+              </span>
+              <span class="tabular text-[12px] text-[var(--fg-secondary)]">
+                · {launcher.enabledModsInActiveProfile.length} enabled
+              </span>
+            </div>
           </div>
           <button
             type="button"
-            onclick={() => (launcher.activeTab = "mods")}
+            onclick={() => launcher.openModsForActiveMode()}
             class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
           >
             <SlidersHorizontal size={14} />

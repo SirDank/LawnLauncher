@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::models::{
-    LaunchMode, LkgSnapshot, ModGuardrails, ModProfile, ModRecord, ProfileModEntry,
+    recommended_mod_load_rank, LaunchMode, LkgSnapshot, ModGuardrails, ModProfile, ModRecord,
+    ProfileModEntry,
 };
 use crate::paths::validate_profile_id;
 use crate::{CoreError, Result};
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -355,6 +357,54 @@ impl StateStore {
                 "UPDATE profile_mods SET load_order = ?1 WHERE profile_id = ?2 AND mod_id = ?3",
                 params![idx as i64, profile_id, mod_id],
             )?;
+        }
+        Ok(())
+    }
+
+    /// Re-sorts a profile's mods by recommended Frosty layer priority (`enabled` mods first in
+    /// compile order, followed by disabled rows).
+    pub fn auto_sort_profile_mods(&self, profile_id: &str) -> Result<()> {
+        validate_profile_id(profile_id)?;
+        let entries = self.list_profile_mods(profile_id)?;
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let all_mods: HashMap<String, ModRecord> = self
+            .list_mods()?
+            .into_iter()
+            .map(|m| (m.id.clone(), m))
+            .collect();
+
+        let mut sorted = entries;
+        sorted.sort_by(|a, b| {
+            let enabled_cmp = b.enabled.cmp(&a.enabled);
+            if enabled_cmp != std::cmp::Ordering::Equal {
+                return enabled_cmp;
+            }
+            let rank_a = all_mods
+                .get(&a.mod_id)
+                .map(recommended_mod_load_rank)
+                .unwrap_or_else(|| (6, 99, a.mod_id.clone(), a.mod_id.clone()));
+            let rank_b = all_mods
+                .get(&b.mod_id)
+                .map(recommended_mod_load_rank)
+                .unwrap_or_else(|| (6, 99, b.mod_id.clone(), b.mod_id.clone()));
+            rank_a.cmp(&rank_b)
+        });
+
+        let ordered_ids: Vec<String> = sorted.into_iter().map(|e| e.mod_id).collect();
+        self.set_profile_load_order(profile_id, &ordered_ids)
+    }
+
+    /// Removes non-local manifest mod rows whose IDs were dropped from `mods-manifest.json`.
+    pub fn prune_removed_manifest_mods(&self, keep_ids: &[&str]) -> Result<()> {
+        let keep: HashSet<&str> = keep_ids.iter().copied().collect();
+        let existing = self.list_mods()?;
+        for m in existing {
+            if !m.local_import && !keep.contains(m.id.as_str()) {
+                self.conn
+                    .execute("DELETE FROM mods WHERE id = ?1", params![m.id])?;
+            }
         }
         Ok(())
     }

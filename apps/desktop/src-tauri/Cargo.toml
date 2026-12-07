@@ -29,7 +29,7 @@ gw1-launcher = { path = "../../../crates/gw1-launcher" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2.13", features = ["tray-icon"] }
+tauri = "2.13"
 tauri-plugin-dialog = "2"
 tauri-plugin-mcp-bridge = { version = "0.13", optional = true }
 tokio.workspace = true

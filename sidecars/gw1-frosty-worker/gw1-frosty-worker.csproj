@@ -11,7 +11,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>0.1.0</Version>
+    <Version>1.0.0</Version>
     <Copyright>Copyright (C) 2026 SirDank and LawnLauncher contributors; integrates FrostyToolsuite (CadeEvs / GalaxyEham / Twig6943) under GPL-3.0</Copyright>
   </PropertyGroup>
 

@@ -41,14 +41,11 @@ export async function saveAppConfig(newConfig: AppConfig): Promise<AppConfig> {
   return mockBackend.saveConfig(newConfig);
 }
 
-export async function setModeAndProfile(
-  mode: LaunchMode,
-  profileId?: string
-): Promise<AppConfig> {
+export async function setModeAndProfile(mode: LaunchMode): Promise<AppConfig> {
   if (isTauriRuntime()) {
-    return invoke<AppConfig>("set_mode_and_profile", { mode, profileId: profileId ?? null });
+    return invoke<AppConfig>("set_mode_and_profile", { mode, profileId: null });
   }
-  return mockBackend.setModeAndProfile(mode, profileId);
+  return mockBackend.setModeAndProfile(mode);
 }
 
 export async function toggleProfileMod(
@@ -72,15 +69,11 @@ export async function reorderProfileMods(
   return mockBackend.reorderProfileMods(profileId, orderedModIds);
 }
 
-export async function createModProfile(
-  id: string,
-  name: string,
-  description: string
-): Promise<ModProfile[]> {
+export async function autoSortProfileMods(profileId: string): Promise<ModProfile> {
   if (isTauriRuntime()) {
-    return invoke<ModProfile[]>("create_mod_profile", { id, name, description });
+    return invoke<ModProfile>("auto_sort_profile_mods", { profileId });
   }
-  return mockBackend.createProfile(id, name, description);
+  return mockBackend.autoSortProfileMods(profileId);
 }
 
 export async function pickAndImportLocalMod(browserFile?: File): Promise<ModRecord[]> {

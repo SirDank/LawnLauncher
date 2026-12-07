@@ -60,9 +60,9 @@ pub struct AppConfig {
     pub official_ea_modded: bool,
     #[serde(default)]
     pub auto_restart_ea_service_uac: bool,
+    #[serde(default)]
     pub mode_profiles: ModeProfileBindings,
     pub theme: ThemePreference,
-    pub tray_memory_drop: bool,
     pub auto_fetch_core_assets: bool,
     pub offline_ai: OfflineAiSettings,
     pub gardengate: PrivateServerSettings,
@@ -78,7 +78,6 @@ impl Default for AppConfig {
             auto_restart_ea_service_uac: false,
             mode_profiles: ModeProfileBindings::default(),
             theme: ThemePreference::System,
-            tray_memory_drop: true,
             auto_fetch_core_assets: true,
             offline_ai: OfflineAiSettings::default(),
             gardengate: PrivateServerSettings::default(),
@@ -96,7 +95,9 @@ impl AppConfig {
             return Ok(Self::default());
         }
         let raw = fs::read_to_string(path)?;
-        Ok(toml::from_str(&raw)?)
+        let mut cfg: Self = toml::from_str(&raw)?;
+        cfg.mode_profiles = ModeProfileBindings::default();
+        Ok(cfg)
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
@@ -111,15 +112,7 @@ impl AppConfig {
     }
 
     pub fn profile_for_mode(&self, mode: LaunchMode) -> String {
-        self.mode_profiles
-            .map
-            .get(&mode)
-            .cloned()
-            .unwrap_or_else(|| "official-safe".to_string())
-    }
-
-    pub fn bind_profile_for_mode(&mut self, mode: LaunchMode, profile_id: String) {
-        self.mode_profiles.map.insert(mode, profile_id);
+        mode.locked_profile_id().to_string()
     }
 }
 
@@ -129,23 +122,23 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn roundtrips_config_atomically() {
+    fn roundtrips_config_atomically_with_locked_mode_profiles() {
         let dir = tempdir().unwrap();
         let cfg_path = dir.path().join("config.toml");
-        let mut cfg = AppConfig {
+        let cfg = AppConfig {
             gw1_install_dir: Some(
                 r"C:\Program Files\EA Games\Plants vs Zombies Garden Warfare".into(),
             ),
             ..Default::default()
         };
-        cfg.bind_profile_for_mode(LaunchMode::Cypress, "custom-cypress".into());
         cfg.save_atomic(&cfg_path).unwrap();
 
         let loaded = AppConfig::load_or_default(&cfg_path).unwrap();
         assert_eq!(loaded.gw1_install_dir, cfg.gw1_install_dir);
+        assert_eq!(loaded.profile_for_mode(LaunchMode::Cypress), "cypress-host");
         assert_eq!(
-            loaded.profile_for_mode(LaunchMode::Cypress),
-            "custom-cypress"
+            loaded.profile_for_mode(LaunchMode::OfflineAi),
+            "offline-ai"
         );
     }
 }

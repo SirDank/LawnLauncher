@@ -135,12 +135,24 @@ namespace LawnLauncher.FrostyWorker
             var running = Process.GetProcessesByName(Gw1ProcessName);
             try
             {
-                if (running.Length > 0)
+                foreach (var proc in running)
                 {
-                    return Fail(
-                        "preflight",
-                        $"{Gw1ExeName} is already running (PID {running[0].Id}). Close the game before rebuilding ModData."
-                    );
+                    var isLive = false;
+                    try
+                    {
+                        isLive = !proc.HasExited;
+                    }
+                    catch
+                    {
+                        isLive = true;
+                    }
+                    if (isLive)
+                    {
+                        return Fail(
+                            "preflight",
+                            $"{Gw1ExeName} is already running (PID {proc.Id}). Close the game before rebuilding ModData."
+                        );
+                    }
                 }
             }
             finally

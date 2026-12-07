@@ -1,11 +1,6 @@
 <script lang="ts">
   import {
-    Activity,
-    AlertTriangle,
-    CheckCircle2,
-    Info,
-    Layers,
-    Minimize2,
+    FolderOpen,
     Play,
     Settings,
     X
@@ -32,12 +27,12 @@
       case "play":
         return {
           title: "Play",
-          subtitle: "Select a launch mode and profile for Plants vs. Zombies: Garden Warfare 1."
+          subtitle: "Choose a launch mode and start Plants vs. Zombies: Garden Warfare 1."
         };
       case "mods":
         return {
           title: "Mods",
-          subtitle: "Manage bundled Core mods, > 100 MB Nexus/GameBanana imports, and Frosty load order."
+          subtitle: "Enable, auto-sort, and import Frosty mods for each launch mode preset."
         };
       case "diagnostics":
         return {
@@ -47,7 +42,7 @@
       case "settings":
         return {
           title: "Settings",
-          subtitle: "Configure GW1 installation path, Fluent 2 theme, tray memory drop, and updates."
+          subtitle: "Configure GW1 installation path, Fluent 2 theme, and portable updates."
         };
     }
   });
@@ -128,7 +123,7 @@
             LawnLauncher
           </div>
           <div class="truncate text-[11px] text-[var(--fg-secondary)]">
-            Garden Warfare 1 · Portable
+            for Garden Warfare 1
           </div>
         </div>
       </div>
@@ -174,7 +169,7 @@
     <!-- Compact Portable Footer Metadata -->
     <div class="border-t border-[var(--border-control)] px-4 py-3 text-[11px] text-[var(--fg-secondary)]">
       <div class="flex items-center justify-between">
-        <span class="mono">v{launcher.bootstrap?.app_version ?? "0.1.0"}</span>
+        <span class="mono">v{launcher.bootstrap?.app_version ?? "1.0.0"}</span>
         <span>GPL-3.0</span>
       </div>
       <div class="mt-0.5 truncate">
@@ -203,16 +198,6 @@
           <span class="hidden sm:inline">
             {launcher.formatMode(launcher.activeMode)} · {launcher.activeProfile?.name ?? "Default"}
           </span>
-          {#if launcher.activeTab !== "play"}
-            <button
-              type="button"
-              onclick={() => (launcher.activeTab = "play")}
-              class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
-            >
-              <Play size={12} class="text-[var(--accent)]" />
-              Launch View
-            </button>
-          {/if}
         </div>
       {/if}
     </header>
@@ -261,39 +246,6 @@
     </main>
   </div>
 </div>
-
-<!-- Simulated Tray-Resident Memory Drop Overlay (Browser Preview Feedback) -->
-{#if launcher.trayResidentActive}
-  <div
-    class="fixed inset-0 z-40 flex items-center justify-center bg-black/65 p-4"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="tray-sim-title"
-  >
-    <div
-      class="w-full max-w-[440px] rounded-[8px] border border-[var(--border-control)] bg-[var(--bg-card)] p-5 shadow-2xl"
-    >
-      <div class="flex items-center gap-2.5 text-[15px] font-semibold text-[var(--fg-primary)]">
-        <Minimize2 size={17} class="text-[var(--accent)]" />
-        <h2 id="tray-sim-title">WebView2 Destroyed to Tray</h2>
-      </div>
-      <p class="mt-2 text-[13px] leading-relaxed text-[var(--fg-secondary)]">
-        In the Windows desktop build, LawnLauncher destroys the WebView2 UI process on GW1 launch to stay
-        under <span class="mono text-[var(--fg-primary)]">10 MB</span> resident RAM while the Rust tray
-        host monitors <code class="mono text-[12px]">PVZ.Main_Win64_Retail.exe</code>.
-      </p>
-      <div class="mt-4 flex justify-end">
-        <button
-          type="button"
-          onclick={() => launcher.restoreFromSimulatedTray()}
-          class="rounded-[4px] bg-[var(--accent)] px-4 py-2 text-[13px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-        >
-          Restore Window
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
 
 <GuardrailModal />
 

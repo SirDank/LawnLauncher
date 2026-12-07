@@ -1,7 +1,7 @@
 {
   "name": "lawnlauncher",
   "displayName": "LawnLauncher Dev Kit",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Engineering rules, specialized skills, and MCP toolbelt for developing LawnLauncher (Rust, Tauri v2, Svelte 5, Win32 dinput8 proxy, and .NET 4.8 Frosty sidecar).",
   "author": "SirDank",
   "repository": "https://github.com/SirDank/LawnLauncher",

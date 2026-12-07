@@ -33,6 +33,15 @@ impl LaunchMode {
             Self::Cypress => "Cypress",
         }
     }
+
+    pub fn locked_profile_id(&self) -> &'static str {
+        match self {
+            Self::OfficialEa => "official-safe",
+            Self::OfflineAi => "offline-ai",
+            Self::Gardengate => "gardengate-coop",
+            Self::Cypress => "cypress-host",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +138,45 @@ pub struct GuardrailFinding {
     pub message: String,
     pub affected_mod_ids: Vec<String>,
     pub suggested_disable_ids: Vec<String>,
+}
+
+/// Computes Frosty compile load-order priority (lower loads earlier; later mods override earlier
+/// ones on shared assets):
+/// `QoL / Network (0)` -> `Gamemode / Gameplay (1)` -> `Local Imports (2)` ->
+/// `Visuals & UI Overhauls (3)` -> `Opt-in Mutators / Utilities (4)` -> `Diagnostics Last (5)`.
+pub fn recommended_mod_load_rank(mod_record: &ModRecord) -> (u8, u8, String, String) {
+    let cat = mod_record.category.to_ascii_lowercase();
+    let layer = if cat == "diagnostic" || mod_record.id == "did-my-mods-load" {
+        5
+    } else if mod_record.opt_in_mutator || cat == "utility" {
+        4
+    } else if cat == "visuals" {
+        3
+    } else if mod_record.local_import || mod_record.tier == "local" || cat == "local" {
+        2
+    } else if cat == "gamemode" || cat == "gameplay" {
+        1
+    } else {
+        0
+    };
+
+    let sub_rank = match mod_record.id.as_str() {
+        "gw1-faster-loading" => 0,
+        "global-matchmaking" => 1,
+        "gw1-privateplay-ai" => 0,
+        "performance-lighting" => 0,
+        "pvz-gw1-night-maps" => 1,
+        "fresh-bloom" => 2,
+        "ui-remastered" => 3,
+        _ => 10,
+    };
+
+    (
+        layer,
+        sub_rank,
+        mod_record.name.to_ascii_lowercase(),
+        mod_record.id.clone(),
+    )
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

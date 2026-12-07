@@ -143,7 +143,7 @@
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19",
       "guardrails": {
         "warn_in_modes": ["official_ea"],
-        "conflicts_with": ["gw1-scuffed-ai"],
+        "conflicts_with": [],
         "requires_tools": ["pvz-gw-map-loader"],
         "warning_message": "Intended for Offline AI mode. Requires PvZ-GW-Map-Loader.dll; load a Garden Ops lobby first before switching to Team Vanquish, Suburbination, or Gardens & Graveyards.",
         "runtime_notes": [
@@ -346,37 +346,6 @@
       }
     },
     {
-      "id": "gw1-scuffed-ai",
-      "name": "GW1 Scuffed AI Mod",
-      "version": "1.0",
-      "tier": "core",
-      "format": "fbmod",
-      "fbmod_version": 5,
-      "asset_filename": "gw1-scuffed-ai.fbmod",
-      "install_relpath": "mods/core/gw1-scuffed-ai.fbmod",
-      "size_bytes": 942080,
-      "sha256": "pending_staging",
-      "download_policy": "bundled",
-      "default_enabled": false,
-      "opt_in_mutator": false,
-      "category": "gameplay",
-      "description": "Replaces 4 plants and Foot Soldier spawns with custom AI behaviors for offline/private play.",
-      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/33",
-      "guardrails": {
-        "warn_in_modes": ["official_ea"],
-        "conflicts_with": ["gw1-privateplay-ai"],
-        "requires_tools": [],
-        "warning_message": "Does not work in Official EA lobbies and conflicts directly with GW1 PrivatePlay (with AI).",
-        "runtime_notes": []
-      },
-      "verification_status": "pending_staging",
-      "redistribution": {
-        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/33",
-        "permission_status": "pending_permission",
-        "notes": "Small Core mod (< 100 MB); bundled when present in assets/mods/core/ or auto-imported from Nexus Mods."
-      }
-    },
-    {
       "id": "did-my-mods-load",
       "name": "Did My Mods Load",
       "version": "1.0",
@@ -388,7 +357,7 @@
       "size_bytes": 16384,
       "sha256": "pending_staging",
       "download_policy": "bundled",
-      "default_enabled": false,
+      "default_enabled": true,
       "opt_in_mutator": false,
       "category": "diagnostic",
       "description": "Lightweight title-screen marker confirming Frosty ModData loaded properly in-game.",
@@ -515,7 +484,7 @@
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "visuals",
-      "description": "1080p+ crisp UI texture overhaul (268 MB; Frosty .fbmod v4). Download from Nexus Mods — LawnLauncher auto-detects and installs it directly into this card.",
+      "description": "1080p+ crisp UI texture overhaul (268 MB; Frosty .fbmod v4).",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/46",
       "guardrails": {
         "warn_in_modes": [],
@@ -543,7 +512,7 @@
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "visuals",
-      "description": "Visual and lighting overhaul verified as native Frosty .fbmod v5 (178 MB; zero ReShade required). Download from Nexus Mods — LawnLauncher auto-imports it into this card.",
+      "description": "Visual and lighting overhaul verified as native Frosty .fbmod v5 (178 MB; zero ReShade required).",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
       "guardrails": {
         "warn_in_modes": [],
@@ -569,7 +538,7 @@
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "gamemode",
-      "description": "Recreates GW2 Graveyard Ops inside GW1 (905 MB). Exceeds 100 MB bundle cap — download from Nexus Mods and click Scan Downloads or drop the archive here.",
+      "description": "Recreates GW2 Graveyard Ops inside GW1 (905 MB).",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
       "guardrails": {
         "warn_in_modes": ["official_ea"],

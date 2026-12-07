@@ -3,12 +3,11 @@
     AlertTriangle,
     ArrowDown,
     ArrowUp,
+    ArrowUpDown,
     CheckCircle2,
     Download,
     ExternalLink,
-    FolderPlus,
     FolderSearch,
-    Plus,
     Search,
     Upload
   } from "lucide-svelte";
@@ -16,7 +15,6 @@
   import {
     filterAndSortMods,
     formatCategoryLabel,
-    formatShortSha,
     getExternalSourceLabel,
     isExternalHeavyMod,
     type ModFilterTab
@@ -26,10 +24,6 @@
 
   let searchQuery = $state("");
   let filterTab = $state<ModFilterTab>("all");
-  let creatingProfile = $state(false);
-  let newProfileName = $state("");
-  let newProfileDesc = $state("");
-  let profileError = $state<string | null>(null);
   let fileInputEl = $state<HTMLInputElement | null>(null);
   let dragHover = $state(false);
 
@@ -43,8 +37,12 @@
 
   const rows = $derived(
     launcher.bootstrap
-      ? filterAndSortMods(launcher.bootstrap.mods, launcher.activeProfile, filterTab, searchQuery)
+      ? filterAndSortMods(launcher.bootstrap.mods, launcher.editingProfile, filterTab, searchQuery)
       : []
+  );
+
+  const editingEnabledCount = $derived(
+    launcher.editingProfile ? launcher.editingProfile.mods.filter((m) => m.enabled).length : 0
   );
 
   $effect(() => {
@@ -71,20 +69,6 @@
       cleanup?.();
     };
   });
-
-  async function handleCreateProfile(e: Event) {
-    e.preventDefault();
-    const trimmed = newProfileName.trim();
-    if (!trimmed) {
-      profileError = "Enter a profile name before creating.";
-      return;
-    }
-    profileError = null;
-    await launcher.addProfile(trimmed, newProfileDesc.trim());
-    newProfileName = "";
-    newProfileDesc = "";
-    creatingProfile = false;
-  }
 
   function triggerImport() {
     if (launcher.isDesktop) {
@@ -173,42 +157,39 @@
       class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-4"
     >
       <div class="flex flex-wrap items-end justify-between gap-3">
-        <div class="flex min-w-[240px] flex-1 flex-wrap items-end gap-2.5">
-          <div class="min-w-[220px] flex-1 max-w-[340px]">
-            <label
-              for="mods-profile-select"
-              class="block text-[12px] font-medium text-[var(--fg-secondary)]"
-            >
-              Editing Profile ({launcher.formatMode(launcher.activeMode)})
-            </label>
-            <select
-              id="mods-profile-select"
-              value={launcher.activeProfileId}
-              onchange={(e) => launcher.bindProfileToCurrentMode(e.currentTarget.value)}
-              class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
-            >
-              {#each launcher.bootstrap.profiles as profile (profile.id)}
-                <option value={profile.id}>
-                  {profile.name} ({profile.mods.filter((m) => m.enabled).length} enabled)
-                </option>
-              {/each}
-            </select>
-          </div>
-
-          <button
-            type="button"
-            onclick={() => {
-              creatingProfile = !creatingProfile;
-              profileError = null;
-            }}
-            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
+        <div class="min-w-[220px] flex-1 max-w-[360px]">
+          <label
+            for="mods-profile-select"
+            class="block text-[12px] font-medium text-[var(--fg-secondary)]"
           >
-            <FolderPlus size={14} />
-            New Profile
-          </button>
+            Editing Launch Preset
+          </label>
+          <select
+            id="mods-profile-select"
+            value={launcher.editingProfileId}
+            onchange={(e) => launcher.selectEditingProfile(e.currentTarget.value)}
+            class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {#each launcher.bootstrap.profiles as profile (profile.id)}
+              <option value={profile.id}>
+                {profile.name} ({profile.mods.filter((m) => m.enabled).length} enabled)
+              </option>
+            {/each}
+          </select>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!launcher.editingProfile || editingEnabledCount < 2}
+            onclick={() => launcher.autoSortMods()}
+            title="Sort compile load order automatically (QoL -> Gameplay -> Local -> Visuals/UI -> Diagnostics)"
+            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-45"
+          >
+            <ArrowUpDown size={14} />
+            Auto-Sort
+          </button>
+
           <button
             type="button"
             disabled={launcher.scanningDownloads}
@@ -229,57 +210,6 @@
           </button>
         </div>
       </div>
-
-      {#if creatingProfile}
-        <form
-          onsubmit={handleCreateProfile}
-          class="mt-3.5 flex flex-wrap items-end gap-2.5 border-t border-[var(--border-control)] pt-3.5"
-        >
-          <div class="min-w-[180px] flex-1">
-            <label for="new-profile-name" class="block text-[12px] text-[var(--fg-secondary)]">
-              Profile Name
-            </label>
-            <input
-              id="new-profile-name"
-              type="text"
-              bind:value={newProfileName}
-              placeholder="e.g. Night Ops Visuals"
-              class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
-            />
-          </div>
-          <div class="min-w-[220px] flex-[1.5]">
-            <label for="new-profile-desc" class="block text-[12px] text-[var(--fg-secondary)]">
-              Notes (optional)
-            </label>
-            <input
-              id="new-profile-desc"
-              type="text"
-              bind:value={newProfileDesc}
-              placeholder="Short description of this load order"
-              class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
-            />
-          </div>
-          <div class="flex items-center gap-2">
-            <button
-              type="submit"
-              class="inline-flex items-center gap-1 rounded-[4px] bg-[var(--accent)] px-3 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-            >
-              <Plus size={14} />
-              Create
-            </button>
-            <button
-              type="button"
-              onclick={() => (creatingProfile = false)}
-              class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
-            >
-              Cancel
-            </button>
-          </div>
-          {#if profileError}
-            <p class="w-full text-[12px] text-[var(--status-critical)]">{profileError}</p>
-          {/if}
-        </form>
-      {/if}
 
       <!-- Search & Filter Bar -->
       <div class="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-control)] pt-3.5">
@@ -329,7 +259,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[12px] text-[var(--fg-secondary)]">
         <span class="tabular">
           Showing {rows.length} of {launcher.bootstrap.mods.length} mods ·
-          {launcher.enabledModsInActiveProfile.length} enabled in {launcher.activeProfile?.name ?? "profile"}
+          {editingEnabledCount} enabled in {launcher.editingProfile?.name ?? "preset"}
         </span>
         <span>Drop .fbmod / .zip / .rar / .7z anywhere here to auto-match curated cards</span>
       </div>
@@ -398,26 +328,17 @@
                           <CheckCircle2 size={11} />
                           {row.mod.download_policy === "bundled" ? "Bundled · Installed" : "Installed"}
                         </span>
-                      {:else if externalHeavy}
-                        <span class="inline-flex items-center gap-1 text-[var(--accent)]">
-                          <ExternalLink size={11} />
-                          &gt; 100 MB · Download from {sourceLabel} (auto-matched)
-                        </span>
-                      {:else if row.mod.download_policy === "bundled"}
+                      {:else if !externalHeavy && row.mod.download_policy === "bundled"}
                         <span class="inline-flex items-center gap-1 text-[var(--fg-secondary)]">
                           <Download size={11} />
                           Not in mods/core/ yet · Auto-matched on import
                         </span>
-                      {:else}
+                      {:else if !externalHeavy}
                         <span class="inline-flex items-center gap-1 text-[var(--accent)]">
                           <Download size={11} />
                           Downloads on enable
                         </span>
                       {/if}
-
-                      <span class="mono text-[var(--fg-secondary)]">
-                        SHA-256: {formatShortSha(row.mod.sha256)}
-                      </span>
 
                       {#if row.mod.opt_in_mutator}
                         <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">

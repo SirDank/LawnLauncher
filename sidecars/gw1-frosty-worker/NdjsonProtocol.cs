@@ -24,7 +24,7 @@ namespace LawnLauncher.FrostyWorker
 
     public static class NdjsonProtocol
     {
-        public const string WorkerVersion = "0.1.0-net48";
+        public const string WorkerVersion = "1.0.0-net48";
         private static readonly object EmitLock = new object();
 
         public static void Emit(NdjsonEvent ev)

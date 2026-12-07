@@ -2,7 +2,7 @@
 // Implements the full LawnLauncher state machine, guardrail engine, preset matrix, and simulated
 // Frosty / asset download streams so every interactive control works live in browser preview.
 
-import { matchCuratedModByFilename } from "./rules";
+import { autoSortProfileEntries, matchCuratedModByFilename } from "./rules";
 import type {
   AppConfig,
   AppUpdateCheck,
@@ -235,7 +235,7 @@ const INITIAL_MODS: ModRecord[] = [
     external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19",
     guardrails: {
       warn_in_modes: ["official_ea"],
-      conflicts_with: ["gw1-scuffed-ai"],
+      conflicts_with: [],
       requires_tools: ["pvz-gw-map-loader"],
       warning_message:
         "Intended for Offline AI mode. Requires PvZ-GW-Map-Loader.dll; load a Garden Ops lobby first before switching modes.",
@@ -402,32 +402,6 @@ const INITIAL_MODS: ModRecord[] = [
     touched_assets: ["ebx:characters/abilities/darkbeanbomb.ebx"]
   },
   {
-    id: "gw1-scuffed-ai",
-    name: "GW1 Scuffed AI Mod",
-    version: "1.0",
-    tier: "core",
-    category: "gameplay",
-    format: "fbmod",
-    fbmod_version: 5,
-    source_relpath: "mods/core/gw1-scuffed-ai.fbmod",
-    size_bytes: 942080,
-    sha256: "pending_staging",
-    download_policy: "bundled",
-    installed: true,
-    local_import: false,
-    opt_in_mutator: false,
-    description: "Replaces 4 plants and Foot Soldier spawns with custom AI behaviors for offline/private play.",
-    external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/33",
-    guardrails: {
-      warn_in_modes: ["official_ea"],
-      conflicts_with: ["gw1-privateplay-ai"],
-      requires_tools: [],
-      warning_message: "Does not work in Official EA lobbies and conflicts directly with GW1 PrivatePlay (with AI).",
-      runtime_notes: []
-    },
-    touched_assets: ["ebx:gameplay/ai/botdirector.ebx"]
-  },
-  {
     id: "did-my-mods-load",
     name: "Did My Mods Load",
     version: "1.0",
@@ -546,7 +520,7 @@ const INITIAL_MODS: ModRecord[] = [
     installed: false,
     local_import: false,
     opt_in_mutator: false,
-    description: "1080p+ crisp UI texture overhaul (268 MB; Frosty .fbmod v4). Download from Nexus Mods — LawnLauncher auto-detects and installs it directly into this card.",
+    description: "1080p+ crisp UI texture overhaul (268 MB; Frosty .fbmod v4).",
     external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/46",
     guardrails: {
       warn_in_modes: [],
@@ -572,7 +546,7 @@ const INITIAL_MODS: ModRecord[] = [
     installed: false,
     local_import: false,
     opt_in_mutator: false,
-    description: "Visual and lighting overhaul verified as native Frosty .fbmod v5 (178 MB; zero ReShade required). Download from Nexus Mods — LawnLauncher auto-imports it into this card.",
+    description: "Visual and lighting overhaul verified as native Frosty .fbmod v5 (178 MB; zero ReShade required).",
     external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
     guardrails: {
       warn_in_modes: [],
@@ -598,7 +572,7 @@ const INITIAL_MODS: ModRecord[] = [
     installed: false,
     local_import: false,
     opt_in_mutator: false,
-    description: "Recreates GW2 Graveyard Ops inside GW1 (905 MB). Exceeds 100 MB bundle cap — download from Nexus Mods and click Scan Downloads or drop the archive here.",
+    description: "Recreates GW2 Graveyard Ops inside GW1 (905 MB).",
     external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
     guardrails: {
       warn_in_modes: ["official_ea"],
@@ -616,7 +590,7 @@ function clone<T>(val: T): T {
 }
 
 class MockBackend {
-  private appVersion = "0.1.0";
+  private appVersion = "1.0.0";
   private rollbackAppAvailable = false;
   private dinputStaged = false;
   private gameDataDirClean = true;
@@ -631,7 +605,8 @@ class MockBackend {
       description: "Safe client-side quality-of-life mods for Official EA play.",
       mods: [
         { mod_id: "gw1-faster-loading", enabled: true, load_order: 0 },
-        { mod_id: "global-matchmaking", enabled: true, load_order: 1 }
+        { mod_id: "global-matchmaking", enabled: true, load_order: 1 },
+        { mod_id: "did-my-mods-load", enabled: true, load_order: 2 }
       ]
     },
     {
@@ -651,7 +626,8 @@ class MockBackend {
       mods: [
         { mod_id: "gw1-faster-loading", enabled: true, load_order: 0 },
         { mod_id: "gw2-abilities-in-gw1", enabled: true, load_order: 1 },
-        { mod_id: "gestures-without-restriction", enabled: true, load_order: 2 }
+        { mod_id: "gestures-without-restriction", enabled: true, load_order: 2 },
+        { mod_id: "did-my-mods-load", enabled: true, load_order: 3 }
       ]
     },
     {
@@ -660,7 +636,8 @@ class MockBackend {
       description: "Local, hosted, or direct-IP Cypress private server profile.",
       mods: [
         { mod_id: "gw1-faster-loading", enabled: true, load_order: 0 },
-        { mod_id: "pvz-gw1-night-maps", enabled: true, load_order: 1 }
+        { mod_id: "pvz-gw1-night-maps", enabled: true, load_order: 1 },
+        { mod_id: "did-my-mods-load", enabled: true, load_order: 2 }
       ]
     }
   ];
@@ -679,7 +656,6 @@ class MockBackend {
       }
     },
     theme: "dark",
-    tray_memory_drop: true,
     auto_fetch_core_assets: true,
     offline_ai: {
       preset_id: "ops-garden-center",
@@ -727,7 +703,7 @@ class MockBackend {
       "[2026-12-04T10:01:04Z] INFO  Synced 16 curated GW1 mods from mods-manifest.json (4 verified fixture SHA-256s)"
     ],
     "frosty-worker.log": [
-      "[2026-12-04T10:01:05Z] {\"event\":\"self_test\",\"stage\":\"ready\",\"percent\":100,\"ok\":true,\"worker_version\":\"0.1.0-net48\"}"
+      "[2026-12-04T10:01:05Z] {\"event\":\"self_test\",\"stage\":\"ready\",\"percent\":100,\"ok\":true,\"worker_version\":\"1.0.0-net48\"}"
     ],
     "dinput8-proxy.log": [
       "[dinput8-proxy] Ready — waiting for next Private/Offline launch_manifest.json (unstaged on Official EA)"
@@ -775,11 +751,8 @@ class MockBackend {
     return clone(this.config);
   }
 
-  setModeAndProfile(mode: LaunchMode, profileId?: string): AppConfig {
+  setModeAndProfile(mode: LaunchMode): AppConfig {
     this.config.active_mode = mode;
-    if (profileId) {
-      this.config.mode_profiles.map[mode] = profileId;
-    }
     return clone(this.config);
   }
 
@@ -792,10 +765,21 @@ class MockBackend {
     } else {
       profile.mods.push({ mod_id: modId, enabled, load_order: profile.mods.length });
     }
+    if (enabled) {
+      profile.mods = autoSortProfileEntries(this.mods, profile.mods);
+    }
     this.appendLog(
       "lawnlauncher.log",
       `Profile '${profile.name}': ${enabled ? "enabled" : "disabled"} ${modId}`
     );
+    return clone(profile);
+  }
+
+  autoSortProfileMods(profileId: string): ModProfile {
+    const profile = this.profiles.find((p) => p.id === profileId);
+    if (!profile) throw new Error(`Profile not found: ${profileId}`);
+    profile.mods = autoSortProfileEntries(this.mods, profile.mods);
+    this.appendLog("lawnlauncher.log", `Auto-sorted load order for profile '${profile.name}'.`);
     return clone(profile);
   }
 
@@ -810,11 +794,6 @@ class MockBackend {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
     return clone(profile);
-  }
-
-  createProfile(id: string, name: string, description: string): ModProfile[] {
-    this.profiles.push({ id, name, description, mods: [] });
-    return clone(this.profiles);
   }
 
   async importLocalFile(file: File): Promise<ModRecord[]> {
@@ -1170,7 +1149,7 @@ class MockBackend {
           id: "frosty_worker",
           label: "Frosty Worker Sidecar (.NET 4.8)",
           status: "ok",
-          detail: "tools\\gw1-frosty-worker.exe handshake OK (net48, 0.1.0-net48)."
+          detail: "tools\\gw1-frosty-worker.exe handshake OK (net48, 1.0.0-net48)."
         }
       ]
     };
@@ -1219,10 +1198,10 @@ class MockBackend {
     await delay(250);
     return {
       current_version: this.appVersion,
-      latest_version: this.appVersion === "0.1.0" ? "v0.1.1" : `v${this.appVersion}`,
-      update_available: this.appVersion === "0.1.0",
-      zip_url: "https://github.com/SirDank/LawnLauncher/releases/download/v0.1.1/lawnlauncher-v0.1.1-win64-portable.zip",
-      sha256sums_url: "https://github.com/SirDank/LawnLauncher/releases/download/v0.1.1/SHA256SUMS.txt",
+      latest_version: this.appVersion === "1.0.0" ? "v1.0.1" : `v${this.appVersion}`,
+      update_available: this.appVersion === "1.0.0",
+      zip_url: "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/lawnlauncher-v1.0.1-win64-portable.zip",
+      sha256sums_url: "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/SHA256SUMS.txt",
       release_notes: "App-only portable update verifying SHA256SUMS.txt and preserving mods/, profiles/, and data/.",
       rollback_available: this.rollbackAppAvailable
     };
@@ -1231,10 +1210,10 @@ class MockBackend {
   async applyMockAppUpdate(): Promise<string> {
     await delay(400);
     this.rollbackAppAvailable = true;
-    this.appVersion = "0.1.1";
+    this.appVersion = "1.0.1";
     this.appendLog(
       "lawnlauncher.log",
-      "Applied atomic app-only update to v0.1.1 (backed up *.bak binaries; preserved data/, profiles/, mods/)."
+      "Applied atomic app-only update to v1.0.1 (backed up *.bak binaries; preserved data/, profiles/, mods/)."
     );
     return this.appVersion;
   }
@@ -1243,9 +1222,9 @@ class MockBackend {
     if (!this.rollbackAppAvailable) {
       throw new Error("No *.bak app rollback backups are available.");
     }
-    this.appVersion = "0.1.0";
+    this.appVersion = "1.0.0";
     this.rollbackAppAvailable = false;
-    this.appendLog("lawnlauncher.log", "Restored previous App-Owned binaries from *.bak backups (v0.1.0).");
+    this.appendLog("lawnlauncher.log", "Restored previous App-Owned binaries from *.bak backups (v1.0.0).");
     return ["lawnlauncher.exe", "tools/dinput8.dll", "tools/gw1-frosty-worker.exe", "mods-manifest.json"];
   }
 

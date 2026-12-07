@@ -19,7 +19,7 @@ Portable, Windows-native mod manager, offline AI bot launcher, and private-serve
 
 ## Tech Stack
 
-- **Desktop Shell**: Tauri v2 (`>= 2.13`, Rust MSRV `1.92`) + Svelte 5 + TypeScript + Tailwind CSS v4 (Windows 11 Mica via `window-vibrancy 0.8` & Fluent 2 tokens; WebView2 destroyed to tray on launch for `< 10 MB` RAM)
+- **Desktop Shell**: Tauri v2 (`>= 2.13`, Rust MSRV `1.92`) + Svelte 5 + TypeScript + Tailwind CSS v4 (Windows 11 Mica via `window-vibrancy 0.8` & Fluent 2 tokens; standard taskbar window lifecycle)
 - **Core Backend**: Rust Cargo workspace (`gw1-core`, `gw1-fbmod`, `gw1-frosty-bridge`, `gw1-launcher`, `gw1-assets`, `gw1-dinput8-proxy`, `xtask`)
 - **Frosty Worker Sidecar**: Stripped `.NET Framework 4.8` CLI (`sidecars/gw1-frosty-worker`)
 

@@ -1,7 +1,7 @@
 import {
   applyAppUpdate,
+  autoSortProfileMods as autoSortProfileModsIpc,
   checkAppUpdate,
-  createModProfile,
   dismissLastSessionOutcome,
   downloadManifestAsset,
   evaluateLaunchGuardrails,
@@ -68,7 +68,7 @@ class LauncherStore {
   launching = $state(false);
   scanningDownloads = $state(false);
   lastOpenedExternalModId = $state<string | null>(null);
-  trayResidentActive = $state(false);
+  editingProfileId = $state<string>("offline-ai");
   lastSessionOutcome = $state<LaunchSessionOutcome | null>(null);
   activeDownloads = $state<Record<string, DownloadProgress>>({});
   pendingGuardrails = $state<GuardrailFinding[] | null>(null);
@@ -114,6 +114,11 @@ class LauncherStore {
       null
   );
 
+  editingProfile = $derived<ModProfile | null>(
+    this.bootstrap?.profiles.find((p) => p.id === this.editingProfileId) ??
+      this.activeProfile
+  );
+
   resolvedDark = $derived<boolean>(
     !this.bootstrap
       ? true
@@ -151,6 +156,7 @@ class LauncherStore {
     this.loading = true;
     try {
       this.bootstrap = await getBootstrapState();
+      this.editingProfileId = this.activeProfileId;
       this.applyThemeTokens();
       this.diagnostics = await getDiagnostics();
       this.logContent = await getLogTail(this.selectedLog);
@@ -217,13 +223,16 @@ class LauncherStore {
     if (!this.bootstrap) return;
     await setModeAndProfile(mode);
     this.bootstrap = await getBootstrapState();
+    this.editingProfileId = this.activeProfileId;
   }
 
-  async bindProfileToCurrentMode(profileId: string) {
-    if (!this.bootstrap) return;
-    await setModeAndProfile(this.activeMode, profileId);
-    this.bootstrap = await getBootstrapState();
-    this.notify("info", `Bound profile to ${this.formatMode(this.activeMode)}.`);
+  selectEditingProfile(profileId: string) {
+    this.editingProfileId = profileId;
+  }
+
+  openModsForActiveMode() {
+    this.editingProfileId = this.activeProfileId;
+    this.activeTab = "mods";
   }
 
   async updateConfig(patch: Partial<AppConfig>) {
@@ -234,7 +243,8 @@ class LauncherStore {
   }
 
   async toggleMod(mod: ModRecord, enabled: boolean, confirmedMutator = false) {
-    if (!this.bootstrap || !this.activeProfile) return;
+    const targetProfile = this.editingProfile;
+    if (!this.bootstrap || !targetProfile) return;
 
     // Warn before enabling opt-in cheat/save mutators
     if (enabled && mod.opt_in_mutator && !confirmedMutator) {
@@ -247,7 +257,7 @@ class LauncherStore {
       const source = getExternalSourceLabel(mod.external_url);
       this.notify(
         "info",
-        `${mod.name} (${formatBytes(mod.size_bytes)}) exceeds the 100 MB bundle cap. Download from ${source}, then click Scan Downloads or drop the archive here.`
+        `${mod.name} (${formatBytes(mod.size_bytes)}) must be fetched externally. Get it on ${source}, then click Scan Downloads or drop the archive here.`
       );
       return;
     }
@@ -256,7 +266,7 @@ class LauncherStore {
       const source = getExternalSourceLabel(mod.external_url);
       this.notify(
         "warning",
-        `${mod.name} is not present in mods/core/ yet. Download it from ${source} and drop it here or click Import Mod.`
+        `${mod.name} is not present in mods/core/ yet. Get it on ${source} and drop it here or click Import Mod.`
       );
       return;
     }
@@ -278,7 +288,7 @@ class LauncherStore {
       }
     }
 
-    const updatedProfile = await toggleProfileMod(this.activeProfile.id, mod.id, enabled);
+    const updatedProfile = await toggleProfileMod(targetProfile.id, mod.id, enabled);
     this.replaceProfile(updatedProfile);
   }
 
@@ -326,8 +336,9 @@ class LauncherStore {
   }
 
   async moveModOrder(modId: string, direction: -1 | 1) {
-    if (!this.activeProfile) return;
-    const ordered = [...this.activeProfile.mods]
+    const targetProfile = this.editingProfile;
+    if (!targetProfile) return;
+    const ordered = [...targetProfile.mods]
       .sort((a, b) => a.load_order - b.load_order)
       .map((m) => m.mod_id);
     const idx = ordered.indexOf(modId);
@@ -335,21 +346,16 @@ class LauncherStore {
     const target = idx + direction;
     if (target < 0 || target >= ordered.length) return;
     [ordered[idx], ordered[target]] = [ordered[target], ordered[idx]];
-    const updated = await reorderProfileMods(this.activeProfile.id, ordered);
+    const updated = await reorderProfileMods(targetProfile.id, ordered);
     this.replaceProfile(updated);
   }
 
-  async addProfile(name: string, description: string) {
-    if (!this.bootstrap || !name.trim()) return;
-    const id = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    const profileId = id || `profile-${Date.now()}`;
-    await createModProfile(profileId, name.trim(), description.trim());
-    await setModeAndProfile(this.activeMode, profileId);
-    this.bootstrap = await getBootstrapState();
-    this.notify("success", `Created profile "${name.trim()}".`);
+  async autoSortMods() {
+    const targetProfile = this.editingProfile;
+    if (!targetProfile) return;
+    const updated = await autoSortProfileModsIpc(targetProfile.id);
+    this.replaceProfile(updated);
+    this.notify("info", `Auto-sorted load order for "${updated.name}" by layer priority.`);
   }
 
   async importLocalMod(file?: File) {
@@ -386,10 +392,11 @@ class LauncherStore {
     this.bootstrap = await getBootstrapState();
     this.logContent = await getLogTail(this.selectedLog);
 
-    if (this.activeProfile) {
+    const targetProfile = this.editingProfile ?? this.activeProfile;
+    if (targetProfile) {
       for (const m of imported) {
         if (!m.opt_in_mutator) {
-          const updated = await toggleProfileMod(this.activeProfile.id, m.id, true);
+          const updated = await toggleProfileMod(targetProfile.id, m.id, true);
           this.replaceProfile(updated);
         }
       }
@@ -462,10 +469,6 @@ class LauncherStore {
         this.frostyProgress = ev;
       });
       this.lastSessionOutcome = outcome;
-
-      if (this.bootstrap.config.tray_memory_drop && !this.isDesktop) {
-        this.trayResidentActive = true;
-      }
 
       this.bootstrap = await getBootstrapState();
       this.diagnostics = await getDiagnostics();
@@ -544,10 +547,6 @@ class LauncherStore {
       return;
     }
     await this.runCoreAssetBackgroundFetch(readyTools.map((t) => t.id));
-  }
-
-  restoreFromSimulatedTray() {
-    this.trayResidentActive = false;
   }
 
   async runCoreAssetBackgroundFetch(assetIds: string[]) {

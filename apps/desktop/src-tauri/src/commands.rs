@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::theme::{read_windows_theme, OsThemePayload};
-use crate::tray::{drop_webview_to_tray, restore_webview_from_tray};
 use gw1_assets::downloader::{
     build_http_client, check_free_disk_space_2x, download_verified_asset,
     extract_verified_tool_zip, DownloadProgress,
@@ -21,7 +20,8 @@ use gw1_core::config::AppConfig;
 use gw1_core::db::StateStore;
 use gw1_core::guardrails::evaluate_guardrails;
 use gw1_core::models::{
-    GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ToolStatusRecord,
+    GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ModeProfileBindings,
+    ToolStatusRecord,
 };
 use gw1_core::paths::PortablePaths;
 use gw1_frosty_bridge::{compile_profile_moddata, FrostyProgressEvent};
@@ -119,8 +119,9 @@ pub fn get_bootstrap_state(state: State<'_, SharedAppState>) -> Result<Bootstrap
 #[tauri::command]
 pub fn save_app_config(
     state: State<'_, SharedAppState>,
-    new_config: AppConfig,
+    mut new_config: AppConfig,
 ) -> Result<AppConfig, String> {
+    new_config.mode_profiles = ModeProfileBindings::default();
     new_config
         .save_atomic(&state.paths.config_path)
         .map_err(map_err)?;
@@ -133,13 +134,10 @@ pub fn save_app_config(
 pub fn set_mode_and_profile(
     state: State<'_, SharedAppState>,
     mode: LaunchMode,
-    profile_id: Option<String>,
 ) -> Result<AppConfig, String> {
     let mut cfg = state.config.lock().map_err(map_err)?;
     cfg.active_mode = mode;
-    if let Some(pid) = profile_id {
-        cfg.bind_profile_for_mode(mode, pid);
-    }
+    cfg.mode_profiles = ModeProfileBindings::default();
     cfg.save_atomic(&state.paths.config_path).map_err(map_err)?;
     Ok(cfg.clone())
 }
@@ -155,6 +153,19 @@ pub fn toggle_profile_mod(
     store
         .set_profile_mod_enabled(&profile_id, &mod_id, enabled)
         .map_err(map_err)?;
+    if enabled {
+        store.auto_sort_profile_mods(&profile_id).map_err(map_err)?;
+    }
+    store.get_profile(&profile_id).map_err(map_err)
+}
+
+#[tauri::command]
+pub fn auto_sort_profile_mods(
+    state: State<'_, SharedAppState>,
+    profile_id: String,
+) -> Result<ModProfile, String> {
+    let store = state.store.lock().map_err(map_err)?;
+    store.auto_sort_profile_mods(&profile_id).map_err(map_err)?;
     store.get_profile(&profile_id).map_err(map_err)
 }
 
@@ -169,20 +180,6 @@ pub fn reorder_profile_mods(
         .set_profile_load_order(&profile_id, &ordered_mod_ids)
         .map_err(map_err)?;
     store.get_profile(&profile_id).map_err(map_err)
-}
-
-#[tauri::command]
-pub fn create_mod_profile(
-    state: State<'_, SharedAppState>,
-    id: String,
-    name: String,
-    description: String,
-) -> Result<Vec<ModProfile>, String> {
-    let store = state.store.lock().map_err(map_err)?;
-    store
-        .create_profile(&id, &name, &description)
-        .map_err(map_err)?;
-    store.list_profiles().map_err(map_err)
 }
 
 #[tauri::command]
@@ -466,14 +463,6 @@ pub async fn launch_gw1(
 
     let plan = prepare_launch_plan(&state.paths, &cfg, &profile_id, has_mods).map_err(map_err)?;
 
-    if cfg.tray_memory_drop {
-        let tip = format!(
-            "LawnLauncher — Playing GW1 ({})",
-            cfg.active_mode.display_name()
-        );
-        drop_webview_to_tray(&app, &tip);
-    }
-
     let paths_clone = state.paths.clone();
     let launch_res = tokio::task::spawn_blocking(move || execute_launch_plan(&paths_clone, &plan))
         .await
@@ -493,26 +482,16 @@ pub async fn launch_gw1(
                 }
             }
 
-            // Persist outcome in SharedAppState BEFORE restoring WebView2 so a freshly recreated
-            // window immediately receives it via get_bootstrap_state (even after tray drop).
             if let Ok(mut slot) = state.last_session_outcome.lock() {
                 *slot = Some(outcome.clone());
             }
 
-            if cfg.tray_memory_drop {
-                restore_webview_from_tray(&app);
-            } else {
-                let _ = app.emit("launch://finished", &outcome);
-            }
-
+            let _ = app.emit("launch://finished", &outcome);
             Ok(outcome)
         }
         Err(err_msg) => {
             if let Ok(mut err_slot) = state.last_launch_error.lock() {
                 *err_slot = Some(err_msg.clone());
-            }
-            if cfg.tray_memory_drop {
-                restore_webview_from_tray(&app);
             }
             Err(err_msg)
         }

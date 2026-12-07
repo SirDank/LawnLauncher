@@ -3,6 +3,7 @@ import type {
   LkgSnapshot,
   ModProfile,
   ModRecord,
+  ProfileModEntry,
   ToolStatusRecord
 } from "./types";
 
@@ -14,6 +15,57 @@ export interface FilteredModRow {
   loadOrder: number;
   enabledIndex: number;
   totalEnabled: number;
+}
+
+const MOD_SUB_RANK: Record<string, number> = {
+  "gw1-faster-loading": 0,
+  "global-matchmaking": 1,
+  "gw1-privateplay-ai": 0,
+  "performance-lighting": 0,
+  "pvz-gw1-night-maps": 1,
+  "fresh-bloom": 2,
+  "ui-remastered": 3
+};
+
+/**
+ * Computes recommended Frosty compile load-order priority (lower loads earlier; later wins):
+ * QoL/Network (0) -> Gamemode/Gameplay (1) -> Local Imports (2) -> Visuals/UI (3) ->
+ * Opt-in Mutators/Utility (4) -> Diagnostics Last (5).
+ */
+export function getModLoadRank(mod: ModRecord): [number, number] {
+  const cat = mod.category.toLowerCase();
+  let layer = 0;
+  if (cat === "diagnostic" || mod.id === "did-my-mods-load") {
+    layer = 5;
+  } else if (mod.opt_in_mutator || cat === "utility") {
+    layer = 4;
+  } else if (cat === "visuals") {
+    layer = 3;
+  } else if (mod.local_import || mod.tier === "local" || cat === "local") {
+    layer = 2;
+  } else if (cat === "gamemode" || cat === "gameplay") {
+    layer = 1;
+  }
+  return [layer, MOD_SUB_RANK[mod.id] ?? 10];
+}
+
+export function autoSortProfileEntries(
+  mods: ModRecord[],
+  entries: ProfileModEntry[]
+): ProfileModEntry[] {
+  const modMap = new Map(mods.map((m) => [m.id, m]));
+  return [...entries]
+    .sort((a, b) => {
+      if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+      const ma = modMap.get(a.mod_id);
+      const mb = modMap.get(b.mod_id);
+      const [la, sa] = ma ? getModLoadRank(ma) : [6, 99];
+      const [lb, sb] = mb ? getModLoadRank(mb) : [6, 99];
+      if (la !== lb) return la - lb;
+      if (sa !== sb) return sa - sb;
+      return (ma?.name ?? a.mod_id).localeCompare(mb?.name ?? b.mod_id);
+    })
+    .map((entry, idx) => ({ ...entry, load_order: idx }));
 }
 
 export function filterAndSortMods(
@@ -59,6 +111,14 @@ export function filterAndSortMods(
   return rows.sort((a, b) => {
     if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
     if (a.enabled && b.enabled) return a.loadOrder - b.loadOrder;
+    if (a.mod.installed !== b.mod.installed) return a.mod.installed ? -1 : 1;
+    if (a.mod.opt_in_mutator !== b.mod.opt_in_mutator) {
+      return a.mod.opt_in_mutator ? 1 : -1;
+    }
+    const [la, sa] = getModLoadRank(a.mod);
+    const [lb, sb] = getModLoadRank(b.mod);
+    if (la !== lb) return la - lb;
+    if (sa !== sb) return sa - sb;
     return a.mod.name.localeCompare(b.mod.name);
   });
 }

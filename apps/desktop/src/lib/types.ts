@@ -92,7 +92,6 @@ export interface AppConfig {
     map: Record<LaunchMode, string>;
   };
   theme: ThemePreference;
-  tray_memory_drop: boolean;
   auto_fetch_core_assets: boolean;
   offline_ai: OfflineAiSettings;
   gardengate: PrivateServerSettings;

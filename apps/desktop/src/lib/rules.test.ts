@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mockBackend } from "./mockBackend";
 import {
+  autoSortProfileEntries,
   collectAutoSetupAssetIds,
   filterAndSortMods,
   formatCategoryLabel,
@@ -174,5 +175,29 @@ test("shouldShowLkgRollbackBanner triggers on early or abnormal exit when LKG ex
       null
     ),
     false
+  );
+});
+
+test("autoSortProfileEntries orders layers QoL -> Gameplay -> Visuals -> Diagnostics and drops gw1-scuffed-ai", () => {
+  const boot = mockBackend.getBootstrap();
+  assert.equal(boot.mods.some((m) => m.id === "gw1-scuffed-ai"), false);
+
+  const official = boot.profiles.find((p) => p.id === "official-safe");
+  assert.ok(official);
+  assert.deepEqual(
+    official.mods.filter((m) => m.enabled).map((m) => m.mod_id),
+    ["gw1-faster-loading", "global-matchmaking", "did-my-mods-load"]
+  );
+
+  const shuffled = [
+    { mod_id: "did-my-mods-load", enabled: true, load_order: 0 },
+    { mod_id: "fresh-bloom", enabled: true, load_order: 1 },
+    { mod_id: "gw1-privateplay-ai", enabled: true, load_order: 2 },
+    { mod_id: "gw1-faster-loading", enabled: true, load_order: 3 }
+  ];
+  const sorted = autoSortProfileEntries(boot.mods, shuffled);
+  assert.deepEqual(
+    sorted.map((m) => m.mod_id),
+    ["gw1-faster-loading", "gw1-privateplay-ai", "fresh-bloom", "did-my-mods-load"]
   );
 });

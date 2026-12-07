@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: LawnLauncher Version
-      placeholder: e.g. v0.1.0-win64-portable
+      placeholder: e.g. v1.0.0-win64-portable
     validations:
       required: true
   - type: dropdown

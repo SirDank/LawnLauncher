@@ -194,6 +194,45 @@ impl ModsManifest {
             };
             store.upsert_mod(&rec)?;
         }
+
+        let keep_ids: Vec<&str> = self.mods.iter().map(|m| m.id.as_str()).collect();
+        store.prune_removed_manifest_mods(&keep_ids)?;
+
+        // Seed curated default profile toggles strictly when a default profile has zero entries
+        // yet (`profile_mods` empty), preserving any user-customized enable/disable state.
+        let installed_default_ids: Vec<&str> = self
+            .mods
+            .iter()
+            .filter(|m| m.default_enabled && paths.root.join(&m.install_relpath).is_file())
+            .map(|m| m.id.as_str())
+            .collect();
+
+        for profile_id in ["official-safe", "offline-ai", "gardengate-coop", "cypress-host"] {
+            let Ok(existing) = store.list_profile_mods(profile_id) else {
+                continue;
+            };
+            if !existing.is_empty() {
+                continue;
+            }
+            for mod_id in &installed_default_ids {
+                let _ = store.set_profile_mod_enabled(profile_id, mod_id, true);
+            }
+            let extra_id = match profile_id {
+                "official-safe" => Some("global-matchmaking"),
+                "offline-ai" => Some("gw1-privateplay-ai"),
+                _ => None,
+            };
+            if let Some(mod_id) = extra_id {
+                let is_installed = self
+                    .mods
+                    .iter()
+                    .any(|m| m.id == mod_id && paths.root.join(&m.install_relpath).is_file());
+                if is_installed {
+                    let _ = store.set_profile_mod_enabled(profile_id, mod_id, true);
+                }
+            }
+            let _ = store.auto_sort_profile_mods(profile_id);
+        }
         Ok(())
     }
 }
@@ -240,5 +279,56 @@ mod tests {
         }
         let after = manifest.list_tool_statuses(&paths);
         assert!(after[0].installed);
+    }
+
+    #[test]
+    fn sync_to_store_seeds_offline_ai_defaults_without_overwriting_user_toggles() {
+        let tmp = tempdir().unwrap();
+        let paths = PortablePaths::from_root(tmp.path().join("app"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+
+        let fbmod_path = paths.mods_core_dir.join("PrivatePlayGW1.fbmod");
+        fs::write(fbmod_path, b"not-real-fbmod").unwrap();
+
+        let manifest = ModsManifest {
+            schema_version: 1,
+            manifest_revision: "test".into(),
+            assets_release_base_url: "https://example.invalid".into(),
+            tools: vec![],
+            mods: vec![ManifestModEntry {
+                id: "gw1-privateplay-ai".into(),
+                name: "GW1 PrivatePlay (with AI)".into(),
+                version: "1.1".into(),
+                tier: "core".into(),
+                format: "fbmod".into(),
+                fbmod_version: Some(5),
+                asset_filename: "PrivatePlayGW1.fbmod".into(),
+                install_relpath: "mods/core/PrivatePlayGW1.fbmod".into(),
+                size_bytes: 14,
+                sha256: "pending_staging".into(),
+                download_policy: "auto_on_setup".into(),
+                default_enabled: false,
+                opt_in_mutator: false,
+                category: "gamemode".into(),
+                description: "Offline AI".into(),
+                guardrails: ModGuardrails::default(),
+                verification_status: "verified_fixture".into(),
+                redistribution: None,
+            }],
+        };
+
+        manifest.sync_to_store(&paths, &store).unwrap();
+        let offline = store.get_profile("offline-ai").unwrap();
+        assert_eq!(offline.mods.len(), 1);
+        assert!(offline.mods[0].enabled);
+
+        // Disabling the mod must stick across subsequent sync_to_store calls
+        store
+            .set_profile_mod_enabled("offline-ai", "gw1-privateplay-ai", false)
+            .unwrap();
+        manifest.sync_to_store(&paths, &store).unwrap();
+        let offline_after = store.get_profile("offline-ai").unwrap();
+        assert!(!offline_after.mods[0].enabled);
     }
 }

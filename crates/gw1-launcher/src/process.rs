@@ -307,7 +307,16 @@ pub fn execute_launch_plan(
         if !proxy_src.is_file() {
             return Err(LauncherError::MissingTool(proxy_src.display().to_string()));
         }
-        fs::copy(&proxy_src, game_dir.join("dinput8.dll"))?;
+        let proxy_dst = game_dir.join("dinput8.dll");
+        let needs_copy = match (proxy_dst.is_file(), sha256_file(&proxy_src)) {
+            (true, Ok(src_sha)) => sha256_file(&proxy_dst)
+                .map(|dst_sha| !dst_sha.eq_ignore_ascii_case(&src_sha))
+                .unwrap_or(true),
+            _ => true,
+        };
+        if needs_copy {
+            fs::copy(&proxy_src, &proxy_dst)?;
+        }
         if let Some(ref manifest) = plan.manifest {
             let manifest_path = game_dir.join(LAUNCH_MANIFEST_FILENAME);
             let tmp = manifest_path.with_extension("json.tmp");
