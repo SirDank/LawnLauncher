@@ -44,7 +44,7 @@ jobs:
       # the portable archive, the post-signing release job MUST regenerate SHA256SUMS.txt over
       # the final signed ZIP so updater SHA-256 verification matches the published download.
       - name: Upload Unsigned Release Artifact (SignPath Handoff)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lawnlauncher-unsigned-${{ github.ref_name }}
           path: |
