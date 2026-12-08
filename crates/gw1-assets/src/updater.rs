@@ -44,7 +44,10 @@ pub fn validate_github_release_asset_url(raw: &str) -> Result<String> {
     if parsed.scheme() != "https"
         || !parsed.username().is_empty()
         || parsed.password().is_some()
-        || parsed.host_str().map(|h| h.eq_ignore_ascii_case("github.com")) != Some(true)
+        || parsed
+            .host_str()
+            .map(|h| h.eq_ignore_ascii_case("github.com"))
+            != Some(true)
     {
         return Err(AssetsError::Update(
             "Update URLs must use HTTPS on github.com.".into(),
@@ -73,7 +76,11 @@ pub async fn download_update_zip_streaming(
         fs::create_dir_all(parent)?;
     }
 
-    let resp = client.get(&validated_url).send().await?.error_for_status()?;
+    let resp = client
+        .get(&validated_url)
+        .send()
+        .await?
+        .error_for_status()?;
     if let Some(len) = resp.content_length() {
         if len > MAX_UPDATE_ZIP_BYTES {
             return Err(AssetsError::Update(format!(

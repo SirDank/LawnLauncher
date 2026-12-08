@@ -329,8 +329,8 @@ fn validate_external_url(raw: &str) -> Result<String, String> {
     if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return Err("Blocked external URL containing whitespace or control characters.".into());
     }
-    let parsed = reqwest::Url::parse(raw)
-        .map_err(|_| "Blocked malformed external URL.".to_string())?;
+    let parsed =
+        reqwest::Url::parse(raw).map_err(|_| "Blocked malformed external URL.".to_string())?;
     if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("Blocked non-HTTPS or credentialed external URL.".into());
     }
