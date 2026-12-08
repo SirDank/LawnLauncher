@@ -284,8 +284,16 @@ pub fn export_diagnostics_zip(
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
+    let mut secrets: Vec<&str> = Vec::new();
+    if !config.gardengate.server_password.is_empty() {
+        secrets.push(config.gardengate.server_password.as_str());
+    }
+    if !config.cypress.server_password.is_empty() {
+        secrets.push(config.cypress.server_password.as_str());
+    }
+
     let snapshot = run_diagnostics_checks(paths, config);
-    let summary_json = redact_username(&serde_json::to_string_pretty(&snapshot)?);
+    let summary_json = redact_sensitive(&serde_json::to_string_pretty(&snapshot)?, &secrets);
     zip.start_file("diagnostics-summary.json", options)?;
     zip.write_all(summary_json.as_bytes())?;
 
@@ -299,7 +307,7 @@ pub fn export_diagnostics_zip(
         let log_path = paths.logs_dir.join(log_name);
         if log_path.is_file() {
             let content = fs::read_to_string(&log_path).unwrap_or_default();
-            let redacted = redact_username(&content);
+            let redacted = redact_sensitive(&content, &secrets);
             zip.start_file(format!("logs/{log_name}"), options)?;
             zip.write_all(redacted.as_bytes())?;
         }
@@ -341,15 +349,56 @@ pub fn panic_vanilla_reset(
         removed_proxy_files,
         removed_moddata,
         cleared_game_data_dir: true,
-        summary: "Panic Vanilla Reset complete — GW1 directory and GAME_DATA_DIR restored to 100% stock state.".into(),
+        summary: "Vanilla Reset complete — GW1 folder and launch environment restored to stock."
+            .into(),
     })
 }
 
-fn redact_username(input: &str) -> String {
+fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return haystack.to_string();
+    }
+    let lower_hay = haystack.to_ascii_lowercase();
+    let lower_needle = needle.to_ascii_lowercase();
+    let mut out = String::with_capacity(haystack.len());
+    let mut cursor = 0;
+    while let Some(rel) = lower_hay[cursor..].find(&lower_needle) {
+        let hit = cursor + rel;
+        out.push_str(&haystack[cursor..hit]);
+        out.push_str(replacement);
+        cursor = hit + needle.len();
+    }
+    out.push_str(&haystack[cursor..]);
+    out
+}
+
+fn redact_sensitive(input: &str, extra_secrets: &[&str]) -> String {
+    let mut out = input.to_string();
     if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
-        if !user.is_empty() {
-            return input.replace(&user, "<redacted>");
+        if user.len() >= 2 {
+            out = replace_case_insensitive(&out, &user, "<redacted>");
         }
     }
-    input.to_string()
+    for secret in extra_secrets {
+        if !secret.is_empty() {
+            out = out.replace(secret, "<redacted>");
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_usernames_case_insensitively_and_strips_passwords() {
+        let raw =
+            r"C:\Users\AlexGamer\Games\LawnLauncher and c:\users\alexgamer\logs pass=SecretPass99";
+        let step1 = replace_case_insensitive(raw, "AlexGamer", "<redacted>");
+        let step2 = redact_sensitive(&step1, &["SecretPass99"]);
+        assert!(!step2.to_ascii_lowercase().contains("alexgamer"));
+        assert!(!step2.contains("SecretPass99"));
+        assert!(step2.contains("<redacted>"));
+    }
 }

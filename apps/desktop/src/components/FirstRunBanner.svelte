@@ -23,7 +23,7 @@
 {#if launcher.coreFetchBanner.visible}
   <section
     aria-label="Core pack verification status"
-    class="mb-4 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] px-4 py-3"
+    class="surface-card mb-4 rounded-[4px] px-4 py-3"
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 text-[13px]">
@@ -53,7 +53,7 @@
         <button
           type="button"
           onclick={retryFetch}
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)]"
+          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] transition-colors hover:bg-[var(--hover-subtle)]"
         >
           <RefreshCw size={13} />
           Retry
@@ -64,7 +64,14 @@
     </div>
 
     {#if !launcher.coreFetchBanner.error}
-      <div class="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--border-control)]">
+      <div
+        role="progressbar"
+        aria-label="Core asset verification progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progressPct}
+        class="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--border-control)]"
+      >
         <div
           class="h-full bg-[var(--accent)] transition-all duration-200"
           style="width: {Math.max(progressPct, 6)}%"

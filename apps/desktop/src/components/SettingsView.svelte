@@ -9,6 +9,7 @@
     RotateCcw,
     Sun
   } from "@lucide/svelte";
+  import { handleRovingKeydown } from "../lib/a11y";
   import { LAWN_GREEN_ACCENT } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
   import type { AccentPreference, ThemePreference } from "../lib/types";
@@ -38,14 +39,14 @@
     <!-- Game Installation & Portable Storage -->
     <section
       aria-label="Game installation and portable paths"
-      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-5"
+      class="surface-card rounded-[4px] p-5"
     >
       <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">
         Installation &amp; Portable Storage
       </h2>
       <p class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
-        All settings, mod presets, WebView2 cache, and downloaded mods stay inside this portable
-        folder with zero writes to AppData.
+        Settings, presets, WebView2 cache, and mods stay inside this folder with nothing written to
+        AppData.
       </p>
 
       <div class="mt-4 space-y-4">
@@ -106,14 +107,10 @@
     </section>
 
     <!-- Appearance & Fluent 2 OS Accent -->
-    <section
-      aria-label="Appearance settings"
-      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-5"
-    >
+    <section aria-label="Appearance settings" class="surface-card rounded-[4px] p-5">
       <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">Appearance</h2>
       <p class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
-        Uses Lawn Green by default, or sync live with your Windows 11 Light/Dark theme and system
-        accent color.
+        Defaults to Lawn Green, or follows your Windows 11 Light/Dark theme and system accent color.
       </p>
 
       <div class="mt-4 flex flex-wrap items-start gap-x-8 gap-y-4">
@@ -124,14 +121,17 @@
             aria-label="Theme preference"
             class="mt-1.5 inline-flex rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-0.5"
           >
-            {#each THEMES as item (item.id)}
+            {#each THEMES as item, idx (item.id)}
+              {@const selected = launcher.config.theme === item.id}
               <button
                 type="button"
                 role="radio"
-                aria-checked={launcher.config.theme === item.id}
+                aria-checked={selected}
+                tabindex={selected ? 0 : -1}
                 onclick={() => launcher.setTheme(item.id)}
-                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 py-1.5 text-[12px] font-medium transition-colors {launcher
-                  .config.theme === item.id
+                onkeydown={(e) =>
+                  handleRovingKeydown(e, idx, THEMES, (next) => launcher.setTheme(next.id))}
+                class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 py-1.5 text-[12px] font-medium transition-colors {selected
                   ? 'bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
                   : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
               >
@@ -155,7 +155,7 @@
             aria-label="Accent color preference"
             class="mt-1.5 inline-flex rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-0.5"
           >
-            {#each ACCENTS as item (item.id)}
+            {#each ACCENTS as item, idx (item.id)}
               {@const selected = (launcher.config.accent ?? "lawn_green") === item.id}
               {@const swatch =
                 item.id === "lawn_green"
@@ -169,13 +169,18 @@
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                tabindex={selected ? 0 : -1}
                 onclick={() => launcher.setAccent(item.id)}
+                onkeydown={(e) =>
+                  handleRovingKeydown(e, idx, ACCENTS, (next) => launcher.setAccent(next.id))}
                 class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-3 py-1.5 text-[12px] font-medium transition-colors {selected
                   ? 'bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
                   : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
               >
                 <span
-                  class="h-2.5 w-2.5 rounded-full border border-black/25"
+                  class="h-2.5 w-2.5 rounded-full border {selected
+                    ? 'border-[var(--accent-fg)]/60'
+                    : 'border-black/25 dark:border-white/25'}"
                   style="background-color: {swatch}"
                 ></span>
                 {item.label}
@@ -208,10 +213,7 @@
     </section>
 
     <!-- Runtime & Service Preferences -->
-    <section
-      aria-label="Runtime and service settings"
-      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-5"
-    >
+    <section aria-label="Runtime and service settings" class="surface-card rounded-[4px] p-5">
       <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">Runtime &amp; Service</h2>
       <div class="mt-3.5 divide-y divide-[var(--border-control)]">
         <div class="flex items-center justify-between gap-4 py-3 first:pt-0">
@@ -241,8 +243,8 @@
               Auto-restart EA Background Service for Modded Official EA (Admin)
             </div>
             <div class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
-              Off by default so launches need no administrator prompt. Only applies to Modded
-              Official EA; Vanilla and Offline/Private modes never elevate.
+              Off by default so launches stay 0-UAC. Applies only to Modded Official EA; Vanilla and
+              private modes never prompt for admin rights.
             </div>
           </div>
           <ToggleSwitch
@@ -259,10 +261,7 @@
     </section>
 
     <!-- Portable Updates & Rollback -->
-    <section
-      aria-label="Application updates and rollback"
-      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-5"
-    >
+    <section aria-label="Application updates and rollback" class="surface-card rounded-[4px] p-5">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">

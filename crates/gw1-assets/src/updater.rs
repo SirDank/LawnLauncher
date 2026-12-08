@@ -3,15 +3,22 @@
 // Never uses tauri-plugin-updater. Preserves mods/, profiles/, and data/ untouched.
 // SPDX-License-Identifier: GPL-3.0-only
 
+use crate::downloader::check_free_disk_space_2x;
 use crate::{AssetsError, Result};
+use futures_util::StreamExt;
 use gw1_core::hash::sha256_file;
 use gw1_core::paths::PortablePaths;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use zip::ZipArchive;
+
+/// Maximum allowed portable update ZIP download size (1 GiB).
+const MAX_UPDATE_ZIP_BYTES: u64 = 1024 * 1024 * 1024;
+/// Maximum allowed uncompressed size for any single app-owned binary/manifest file (128 MiB).
+const MAX_APP_OWNED_FILE_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Strictly App-Owned files eligible for atomic replacement and `*.bak` rollback.
 /// User-preserved folders (`mods/`, `profiles/`, `data/`, 3rd-party DLLs in `tools/`) are never touched.
@@ -23,6 +30,100 @@ pub const APP_OWNED_RELPATHS: &[&str] = &[
     "tools/dinput8.dll",
     "tools/gw1-frosty-worker.exe",
 ];
+
+/// Validates that an updater URL points strictly to an official `SirDank/LawnLauncher`
+/// GitHub Releases download over HTTPS without userinfo, control chars, or path traversal.
+pub fn validate_github_release_asset_url(raw: &str) -> Result<String> {
+    if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(AssetsError::Update(
+            "Update URL contains invalid whitespace or control characters.".into(),
+        ));
+    }
+    let parsed = reqwest::Url::parse(raw)
+        .map_err(|e| AssetsError::Update(format!("Invalid update URL: {e}")))?;
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.host_str().map(|h| h.eq_ignore_ascii_case("github.com")) != Some(true)
+    {
+        return Err(AssetsError::Update(
+            "Update URLs must use HTTPS on github.com.".into(),
+        ));
+    }
+    let path = parsed.path();
+    if !path.starts_with("/SirDank/LawnLauncher/releases/download/")
+        || path.split('/').any(|seg| seg == "..")
+    {
+        return Err(AssetsError::Update(
+            "Update URLs must point to official SirDank/LawnLauncher Releases.".into(),
+        ));
+    }
+    Ok(parsed.to_string())
+}
+
+/// Streams a release ZIP directly to disk (avoiding loading a 400-850 MB archive into RAM),
+/// enforcing free disk space and a hard size ceiling before atomic rename.
+pub async fn download_update_zip_streaming(
+    client: &reqwest::Client,
+    url: &str,
+    dest_path: &Path,
+) -> Result<()> {
+    let validated_url = validate_github_release_asset_url(url)?;
+    if let Some(parent) = dest_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let resp = client.get(&validated_url).send().await?.error_for_status()?;
+    if let Some(len) = resp.content_length() {
+        if len > MAX_UPDATE_ZIP_BYTES {
+            return Err(AssetsError::Update(format!(
+                "Update archive ({len} bytes) exceeds maximum allowed size."
+            )));
+        }
+        if let Some(parent) = dest_path.parent() {
+            check_free_disk_space_2x(parent, "lawnlauncher-update.zip", len)?;
+        }
+    }
+
+    let mut part_os = dest_path.as_os_str().to_os_string();
+    part_os.push(".part");
+    let part_path = PathBuf::from(part_os);
+
+    let mut file = File::create(&part_path)?;
+    let mut written: u64 = 0;
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk_res) = stream.next().await {
+        let chunk = match chunk_res {
+            Ok(c) => c,
+            Err(e) => {
+                drop(file);
+                let _ = fs::remove_file(&part_path);
+                return Err(e.into());
+            }
+        };
+        written = written.saturating_add(chunk.len() as u64);
+        if written > MAX_UPDATE_ZIP_BYTES {
+            drop(file);
+            let _ = fs::remove_file(&part_path);
+            return Err(AssetsError::Update(
+                "Update archive exceeded the 1 GiB download limit.".into(),
+            ));
+        }
+        if let Err(e) = file.write_all(&chunk) {
+            drop(file);
+            let _ = fs::remove_file(&part_path);
+            return Err(e.into());
+        }
+    }
+    file.flush()?;
+    drop(file);
+
+    if let Err(e) = fs::rename(&part_path, dest_path) {
+        let _ = fs::remove_file(&part_path);
+        return Err(e.into());
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppUpdateCheck {
@@ -171,7 +272,7 @@ pub fn stage_app_update_zip(paths: &PortablePaths, verified_zip: &Path) -> Resul
     archive.validate_header_consistency()?;
 
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i)?;
+        let entry = archive.by_index(i)?;
         if entry.is_dir() {
             continue;
         }
@@ -182,16 +283,25 @@ pub fn stage_app_update_zip(paths: &PortablePaths, verified_zip: &Path) -> Resul
         // Strip optional top-level release folder prefix if present
         let stripped = norm.strip_prefix("LawnLauncher/").unwrap_or(norm.as_str());
 
-        if APP_OWNED_RELPATHS
+        if let Some(canonical_rel) = APP_OWNED_RELPATHS
             .iter()
-            .any(|allowed| stripped.eq_ignore_ascii_case(allowed))
+            .copied()
+            .find(|allowed| stripped.eq_ignore_ascii_case(allowed))
         {
-            let target = unpacked_dir.join(stripped);
+            let target = unpacked_dir.join(canonical_rel);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
             let mut out = File::create(&target)?;
-            io::copy(&mut entry, &mut out)?;
+            let mut limited = entry.take(MAX_APP_OWNED_FILE_BYTES + 1);
+            let written = io::copy(&mut limited, &mut out)?;
+            if written > MAX_APP_OWNED_FILE_BYTES {
+                drop(out);
+                let _ = fs::remove_file(&target);
+                return Err(AssetsError::Update(format!(
+                    "App-owned file '{canonical_rel}' exceeded the 128 MiB extraction cap."
+                )));
+            }
         }
     }
 
@@ -244,8 +354,13 @@ pub fn rollback_app_from_backups(paths: &PortablePaths) -> Result<Vec<String>> {
     Ok(restored)
 }
 
-fn escape_ps_single_quoted(value: &str) -> String {
-    value.replace('\'', "''")
+fn escape_ps_single_quoted(value: &str) -> Result<String> {
+    if value.chars().any(|c| matches!(c, '\r' | '\n' | '\0')) {
+        return Err(AssetsError::Update(
+            "Portable path contains control characters unsupported by updater script.".into(),
+        ));
+    }
+    Ok(value.replace('\'', "''"))
 }
 
 /// Writes the detached PowerShell swapper script into `data/update-staging/apply-update.ps1`
@@ -256,8 +371,8 @@ pub fn write_detached_swapper_script(
     parent_pid: u32,
 ) -> Result<PathBuf> {
     let script_path = paths.update_staging_dir.join("apply-update.ps1");
-    let root = escape_ps_single_quoted(&paths.root.display().to_string());
-    let staged = escape_ps_single_quoted(&unpacked_dir.display().to_string());
+    let root = escape_ps_single_quoted(&paths.root.display().to_string())?;
+    let staged = escape_ps_single_quoted(&unpacked_dir.display().to_string())?;
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 $ParentPid = {parent_pid}
@@ -292,7 +407,7 @@ pub fn write_detached_rollback_script(paths: &PortablePaths, parent_pid: u32) ->
         ));
     }
     let script_path = paths.update_staging_dir.join("rollback-update.ps1");
-    let root = escape_ps_single_quoted(&paths.root.display().to_string());
+    let root = escape_ps_single_quoted(&paths.root.display().to_string())?;
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 $ParentPid = {parent_pid}
@@ -322,6 +437,34 @@ mod tests {
     use tempfile::tempdir;
     use zip::write::SimpleFileOptions;
     use zip::ZipWriter;
+
+    #[test]
+    fn validates_github_release_urls_strictly() {
+        assert!(validate_github_release_asset_url(
+            "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/lawnlauncher-v1.0.1-win64-portable.zip"
+        )
+        .is_ok());
+
+        for bad in [
+            "http://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/a.zip",
+            "https://evil.example/SirDank/LawnLauncher/releases/download/v1.0.1/a.zip",
+            "https://user@github.com/SirDank/LawnLauncher/releases/download/v1.0.1/a.zip",
+            "https://github.com/SirDank/LawnLauncher/releases/download/../../../other/repo/a.zip",
+            "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/a.zip\nrm -rf /",
+        ] {
+            assert!(
+                validate_github_release_asset_url(bad).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_control_characters_in_powershell_paths() {
+        assert!(escape_ps_single_quoted("C:\\Games\\O'Brien\\LawnLauncher").is_ok());
+        assert!(escape_ps_single_quoted("C:\\Games\\bad\npath").is_err());
+        assert!(escape_ps_single_quoted("C:\\Games\\bad\rpath").is_err());
+    }
 
     #[test]
     fn simulated_portable_update_and_bak_rollback_preserves_user_data() {

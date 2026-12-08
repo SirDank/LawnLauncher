@@ -10,6 +10,7 @@
     RotateCcw,
     XCircle
   } from "@lucide/svelte";
+  import { handleRovingKeydown } from "../lib/a11y";
   import { formatDuration, formatShortSha } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
   import type { LogFileName } from "../lib/types";
@@ -50,7 +51,7 @@
   <!-- Health Checks Table -->
   <section
     aria-label="System and portable health checks"
-    class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
+    class="surface-card overflow-hidden rounded-[4px]"
   >
     <div
       class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-3"
@@ -103,7 +104,7 @@
   {#if launcher.bootstrap && launcher.bootstrap.tools.length > 0}
     <section
       aria-label="Runtime tools and Frosty SDK inventory"
-      class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
+      class="surface-card overflow-hidden rounded-[4px]"
     >
       <div
         class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-3"
@@ -162,20 +163,17 @@
   {/if}
 
   <!-- Recovery & Support Actions -->
-  <section
-    aria-label="Recovery and diagnostics actions"
-    class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-4"
-  >
+  <section aria-label="Recovery and diagnostics actions" class="surface-card rounded-[4px] p-4">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
-        <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">Recovery & Rollback</h2>
+        <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">Recovery &amp; Rollback</h2>
         <p class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
           {#if launcher.bootstrap?.latest_lkg}
-            Latest Last-Known-Good snapshot for {launcher.activeProfile?.name}:
+            Latest working snapshot for {launcher.activeProfile?.name}:
             {launcher.bootstrap.latest_lkg.enabled_mod_ids.length} mod(s) ·
             {formatDuration(launcher.bootstrap.latest_lkg.session_duration_secs)} clean run.
           {:else}
-            A 45-second clean launch automatically captures a Last-Known-Good profile snapshot.
+            A 45-second clean session automatically saves a rollback snapshot for this preset.
           {/if}
         </p>
       </div>
@@ -244,22 +242,22 @@
   </section>
 
   <!-- Live Log Viewer -->
-  <section
-    aria-label="Launcher log viewer"
-    class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
-  >
+  <section aria-label="Launcher log viewer" class="surface-card overflow-hidden rounded-[4px]">
     <div
       class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2"
     >
       <div role="tablist" aria-label="Select log file" class="flex flex-wrap items-center gap-1">
-        {#each LOG_FILES as file (file.id)}
+        {#each LOG_FILES as file, idx (file.id)}
+          {@const selected = launcher.selectedLog === file.id}
           <button
             type="button"
             role="tab"
-            aria-selected={launcher.selectedLog === file.id}
+            aria-selected={selected}
+            tabindex={selected ? 0 : -1}
             onclick={() => launcher.switchLog(file.id)}
-            class="mono rounded-[3px] px-2.5 py-1 text-[12px] transition-colors {launcher.selectedLog ===
-            file.id
+            onkeydown={(e) =>
+              handleRovingKeydown(e, idx, LOG_FILES, (next) => launcher.switchLog(next.id))}
+            class="mono rounded-[3px] px-2.5 py-1 text-[12px] transition-colors {selected
               ? 'bg-[var(--bg-card)] font-semibold text-[var(--fg-primary)]'
               : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
           >

@@ -35,12 +35,12 @@ Work crate-by-crate; fix correctness hazards first, then trim bloat/redundant I/
    - Maintain `SetDllDirectory("ThirdParty")` + `AssemblyResolve`, in-memory `Config.Current`, `Environment.CurrentDirectory` cache switch *after* `TypeLibrary.Initialize` and *before* `FileSystem.Initialize`, `!proc.HasExited` zombie guard, `ReparsePoint` unlinking, throttled NDJSON, and explicit non-zero failure exits.
 4. **Tauri v2 + Svelte 5 Desktop UI (`apps/desktop`)**:
    - Never hold `std::sync::MutexGuard` across `.await`; keep `mcp-bridge` gated behind `#[cfg(debug_assertions)]`; keep `.transparent(true)` Mica canvas, embedded `tray_32x32.rgba`, `data/webview/` isolation, `bundle.active = false`, and taskbar-only window lifecycle (no tray-destroy).
-   - Use Svelte 5 runes (`$state`/`$derived`/`$effect` cleanup), keep `editingProfileId` decoupled from Play `activeMode`, and omit `SHA-256` footers / `"Download from ..."` copy from mod cards and manifest descriptions.
+   - Use Svelte 5 runes (`$state`/`$derived`/`$effect` cleanup), keep `editingProfileId` decoupled from Play `activeMode`, omit `SHA-256` footers / `"Download from ..."` copy from mod cards and manifest descriptions, and verify keyboard accessibility (`fluent-ui-craft-a11y`) plus URL/archive/redaction boundaries (`security-audit-hardening`).
 5. **CI, Workflows & Packaging (`crates/xtask`, `.github/workflows/*`, `deny.toml`)**:
    - Verify strict `cargo-deny` v2 syntax, `env:` wrapping for workflow inputs (never inline `${{ inputs.* }}` in shell `run:`), zero `.msi`/`-setup.exe`, and `--first-party-only` SignPath separation.
 
 ## 4. All-Markdown Documentation Sync
-Enumerate every Markdown file in the repository (`git ls-files "*.md"`) and bring every living `.md` document up to date with verified code, versions, file trees, CLI commands, and workflow truth (with zero dangling `docs/` links):
+Enumerate every Markdown file in the repository (`git ls-files "*.md"`) and bring every living `.md` document up to date with verified code, versions, file trees, CLI commands, and workflow truth (with zero dangling `docs/` links, following `lean-engineering-copy`):
 - Root & Governance: `README.md`, `AGENTS.md`, `CODE_OF_CONDUCT.md`, `THIRD-PARTY-NOTICES.md`
 - Sidecars & GitHub Templates: `sidecars/gw1-frosty-worker/README.md`, `.github/PULL_REQUEST_TEMPLATE.md`
 - Plugin Rules & Skills: `.agents/plugins/lawnlauncher/rules/AGENTS.md` and every `SKILL.md` under `.agents/plugins/lawnlauncher/skills/*/SKILL.md`

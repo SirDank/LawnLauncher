@@ -33,23 +33,22 @@
       case "play":
         return {
           title: "Play",
-          subtitle: "Choose a launch mode and start Plants vs. Zombies: Garden Warfare 1."
+          subtitle: "Pick a launch mode and start Plants vs. Zombies: Garden Warfare 1."
         };
       case "mods":
         return {
           title: "Mods",
-          subtitle: "Enable, auto-sort, and import Frosty mods for each launch mode preset."
+          subtitle: "Enable, reorder, or import Frosty mods for each launch preset."
         };
       case "diagnostics":
         return {
           title: "Diagnostics",
-          subtitle:
-            "Verify portable environment health, runtime tools, session logs, and recovery options."
+          subtitle: "Check portable health, runtime tools, logs, and recovery snapshots."
         };
       case "settings":
         return {
           title: "Settings",
-          subtitle: "Configure your GW1 folder, appearance, and portable app updates."
+          subtitle: "Set your GW1 folder, appearance, and portable app updates."
         };
     }
   });
@@ -216,7 +215,7 @@
       </div>
       <div class="flex items-center justify-between">
         <span class="mono font-medium text-[var(--fg-primary)]/85">
-          v{launcher.bootstrap?.app_version ?? "1.0.0"}
+          v{launcher.bootstrap?.app_version ?? "1.0.1"}
         </span>
         <span>GPL-3.0</span>
       </div>
@@ -251,12 +250,12 @@
     </header>
 
     <!-- Scrollable Content Canvas -->
-    <main class="flex-1 overflow-y-auto px-6 py-5">
+    <main class="scroll-stable flex-1 overflow-y-auto px-6 py-5">
       <div class="mx-auto max-w-[1080px]">
         {#if launcher.bootstrap?.in_protected_program_files}
           <section
             aria-label="Protected directory warning"
-            class="mb-4 flex items-start gap-2.5 rounded-[4px] border border-[var(--status-warning)] bg-[var(--bg-card)] px-4 py-3 text-[13px]"
+            class="surface-card mb-4 flex items-start gap-2.5 rounded-[4px] border-[var(--status-warning)] px-4 py-3 text-[13px]"
           >
             <AlertTriangle size={16} class="mt-0.5 shrink-0 text-[var(--status-warning)]" />
             <div>
@@ -268,7 +267,7 @@
                 write
                 <code class="mono text-[12px]">data/</code> or
                 <code class="mono text-[12px]">mods/</code>
-                without administrator rights. Move the folder to a writable location like
+                without administrator rights. Move the folder to a writable path like
                 <code class="mono text-[12px]">C:\Games\LawnLauncher\</code>.
               </span>
             </div>
@@ -279,7 +278,7 @@
 
         {#if launcher.loading}
           <div
-            class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-8 text-center text-[13px] text-[var(--fg-secondary)]"
+            class="surface-card rounded-[4px] p-8 text-center text-[13px] text-[var(--fg-secondary)]"
           >
             Loading portable workspace and checking GW1 installation...
           </div>

@@ -624,7 +624,7 @@ function clone<T>(val: T): T {
 }
 
 class MockBackend {
-  private appVersion = "1.0.0";
+  private appVersion = "1.0.1";
   private rollbackAppAvailable = false;
   private dinputStaged = false;
   private gameDataDirClean = true;
@@ -1350,14 +1350,14 @@ class MockBackend {
     await delay(250);
     return {
       current_version: this.appVersion,
-      latest_version: this.appVersion === "1.0.0" ? "v1.0.1" : `v${this.appVersion}`,
-      update_available: this.appVersion === "1.0.0",
+      latest_version: this.appVersion === "1.0.1" ? "v1.0.2" : `v${this.appVersion}`,
+      update_available: this.appVersion === "1.0.1",
       zip_url:
-        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/lawnlauncher-v1.0.1-win64-portable.zip",
+        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.2/lawnlauncher-v1.0.2-win64-portable.zip",
       sha256sums_url:
-        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.1/SHA256SUMS.txt",
+        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.2/SHA256SUMS.txt",
       release_notes:
-        "App-only portable update verifying SHA256SUMS.txt and preserving mods/, profiles/, and data/.",
+        "App-only portable update verifying SHA256SUMS.txt while preserving mods/, profiles/, and data/.",
       rollback_available: this.rollbackAppAvailable
     };
   }
@@ -1365,10 +1365,10 @@ class MockBackend {
   async applyMockAppUpdate(): Promise<string> {
     await delay(400);
     this.rollbackAppAvailable = true;
-    this.appVersion = "1.0.1";
+    this.appVersion = "1.0.2";
     this.appendLog(
       "lawnlauncher.log",
-      "Applied atomic app-only update to v1.0.1 (backed up *.bak binaries; preserved data/, profiles/, mods/)."
+      "Applied atomic app-only update to v1.0.2 (backed up *.bak binaries; preserved data/, profiles/, mods/)."
     );
     return this.appVersion;
   }
@@ -1377,11 +1377,11 @@ class MockBackend {
     if (!this.rollbackAppAvailable) {
       throw new Error("No *.bak app rollback backups are available.");
     }
-    this.appVersion = "1.0.0";
+    this.appVersion = "1.0.1";
     this.rollbackAppAvailable = false;
     this.appendLog(
       "lawnlauncher.log",
-      "Restored previous App-Owned binaries from *.bak backups (v1.0.0)."
+      "Restored previous launcher binaries from *.bak backups (v1.0.1)."
     );
     return [
       "lawnlauncher.exe",

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { getNextRovingIndex } from "./a11y";
 import { mockBackend } from "./mockBackend";
 import {
   autoSortProfileEntries,
@@ -364,4 +365,22 @@ test("resolveEffectiveAccent defaults to Lawn Green and switches cleanly to Wind
   });
   assert.equal(resolveAccentForeground("#c42b1c"), "#ffffff");
   assert.equal(resolveAccentForeground("#ffb900"), "#0b0b0b");
+});
+
+test("getNextRovingIndex wraps cleanly for horizontal, vertical, Home, and End keys", () => {
+  assert.equal(getNextRovingIndex(0, 4, "ArrowRight"), 1);
+  assert.equal(getNextRovingIndex(3, 4, "ArrowRight"), 0);
+  assert.equal(getNextRovingIndex(0, 4, "ArrowLeft"), 3);
+  assert.equal(getNextRovingIndex(2, 4, "Home"), 0);
+  assert.equal(getNextRovingIndex(1, 4, "End"), 3);
+  assert.equal(getNextRovingIndex(0, 4, "ArrowDown", "horizontal"), null);
+  assert.equal(getNextRovingIndex(0, 4, "ArrowDown", "vertical"), 1);
+  assert.equal(getNextRovingIndex(0, 4, "ArrowUp", "vertical"), 3);
+  assert.equal(getNextRovingIndex(0, 0, "ArrowRight"), null);
+  assert.equal(getNextRovingIndex(1, 4, "Enter"), null);
+});
+
+test("mockBackend reports v1.0.1 app version", () => {
+  const boot = mockBackend.getBootstrap();
+  assert.equal(boot.app_version, "1.0.1");
 });

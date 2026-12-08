@@ -1,14 +1,14 @@
 {
   "name": "lawnlauncher",
   "displayName": "LawnLauncher Dev Kit",
-  "version": "1.0.0",
-  "description": "Engineering rules, specialized skills, and MCP toolbelt for developing LawnLauncher (Rust, Tauri v2, Svelte 5, Win32 dinput8 proxy, and .NET 4.8 Frosty sidecar).",
+  "version": "1.0.1",
+  "description": "Engineering rules, specialized skills (security hardening, Fluent 2 UI & accessibility, lean engineering & copy, Win32 proxy, Frosty GW1 pipeline, GPL compliance), and MCP toolbelt for LawnLauncher.",
   "author": "SirDank",
   "repository": "https://github.com/SirDank/LawnLauncher",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Audit the Cargo workspace, Tauri v2 + Svelte 5 portable shell, and Windows CI workflow against AGENTS.md.",
-    "Implement crates/gw1-fbmod to parse .fbmod v4 and v5 headers and detect EBX/Res/Chunk asset overlaps.",
-    "Run cargo xtask ci and verify portable WebView2 data/webview isolation with zero %APPDATA% writes."
+    "Run a security hardening audit on updater downloads, archive extraction, IPC URL validation, and diagnostics redaction.",
+    "Refine Fluent 2 Mica layout, keyboard accessibility, and copy across the Svelte 5 views, then verify with Playwright."
   ]
 }

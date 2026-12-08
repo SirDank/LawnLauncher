@@ -392,13 +392,56 @@ fn match_curated_mod<'a>(
     })
 }
 
+fn is_windows_reserved_stem(stem: &str) -> bool {
+    let upper = stem.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 fn sanitize_filename(path: &Path) -> Result<String> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| AssetsError::Import("invalid filename".into()))?;
-    if name.contains("..") || name.contains('/') || name.contains('\\') {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains("..")
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains(':')
+        || name.ends_with('.')
+        || name.ends_with(' ')
+        || name.chars().any(|c| c.is_control())
+    {
         return Err(AssetsError::Import("unsafe filename".into()));
+    }
+    let stem = name.split('.').next().unwrap_or(name);
+    if is_windows_reserved_stem(stem) {
+        return Err(AssetsError::Import("reserved Windows filename".into()));
     }
     Ok(name.to_string())
 }
@@ -483,18 +526,40 @@ fn extract_fbmods_with_windows_tar(archive_path: &Path, dest_dir: &Path) -> Resu
     }
 
     let mut out_files = Vec::new();
+    let mut total_written: u64 = 0;
     for entry in WalkDir::new(tmp_extract.path())
+        .follow_links(false)
         .into_iter()
         .filter_map(|e| e.ok())
     {
-        if entry.file_type().is_file()
-            && entry
-                .path()
-                .extension()
-                .and_then(|s| s.to_str())
-                .map(|e| e.eq_ignore_ascii_case("fbmod"))
-                .unwrap_or(false)
+        if entry.path_is_symlink() || !entry.file_type().is_file() {
+            continue;
+        }
+        if entry
+            .path()
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|e| e.eq_ignore_ascii_case("fbmod"))
+            .unwrap_or(false)
         {
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if size > MAX_SINGLE_FBMOD_BYTES {
+                for p in &out_files {
+                    let _ = fs::remove_file(p);
+                }
+                return Err(AssetsError::Import(
+                    "extracted .fbmod exceeds the 1.5 GB single-file import limit".into(),
+                ));
+            }
+            total_written = total_written.saturating_add(size);
+            if total_written > MAX_TOTAL_ZIP_EXTRACT_BYTES {
+                for p in &out_files {
+                    let _ = fs::remove_file(p);
+                }
+                return Err(AssetsError::Import(
+                    "archive exceeds the 3 GB total extraction limit".into(),
+                ));
+            }
             let fname = sanitize_filename(entry.path())?;
             let dest = dest_dir.join(fname);
             fs::copy(entry.path(), &dest)?;
@@ -633,5 +698,26 @@ mod tests {
             !paths.mods_local_dir.join("corrupt_mod.fbmod").exists(),
             "corrupt .fbmod must not be left orphaned in mods/local"
         );
+    }
+
+    #[test]
+    fn sanitize_filename_rejects_reserved_and_unsafe_names() {
+        assert_eq!(
+            sanitize_filename(Path::new("Valid_Mod-1.0.fbmod")).unwrap(),
+            "Valid_Mod-1.0.fbmod"
+        );
+        for bad in [
+            "CON.fbmod",
+            "nul.fbmod",
+            "COM1.fbmod",
+            "trailing-dot.fbmod.",
+            "has\nnewline.fbmod",
+            "C:drive.fbmod",
+        ] {
+            assert!(
+                sanitize_filename(Path::new(bad)).is_err(),
+                "expected rejection for {bad}"
+            );
+        }
     }
 }

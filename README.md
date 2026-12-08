@@ -103,13 +103,14 @@ Both presets support one-click **Reset to Defaults** and **Auto-Sort** in the Mo
 - **Stock Game File Protection**: `ModData\<Profile>\Data\` and `Patch\` are created as real directories; immutable `.cas`/`.sb` files are hardlinked without elevation, and only read-only leaf subdirectories are junctioned so patched catalogs (`layout.toc`, `cas.cat`, `initfs_Win32`) never overwrite stock EA game files.
 - **Warn-Only Guardrails & Automatic Recovery**: Conflicts and Official EA risks surface in a clear modal with **Resolve Automatically** and **Launch Anyway** options (pure static `.fbmod` overlaps stay informational and never block launch). Early crashes (`< 45s` or non-zero exit) offer one-click **Rollback to Last Known Good**.
 - **Taskbar Window Lifecycle**: Keeps a standard taskbar window with live game-session monitoring and clean `GAME_DATA_DIR` / proxy exit guards.
-- **Windows 11 Fluent 2 UI**: Native Mica backdrop, `Segoe UI Variable` typography (zero external webfonts), default **Lawn Green** accent with optional live **Windows System** accent sync.
+- **Windows 11 Fluent 2 UI & Accessibility**: Native Mica backdrop, `Segoe UI Variable` typography (zero external webfonts), default **Lawn Green** accent with optional live **Windows System** accent sync, roving arrow-key navigation across tabs/radiogroups, and focus-managed dialogs.
+- **Hardened Updates & Private Diagnostics**: Release updates verify HTTPS download URLs and `SHA256SUMS.txt` while streaming directly to disk; exported diagnostics ZIPs redact Windows usernames and configured private server passwords.
 
 ---
 
 ## Quick Start (End Users)
 
-1. Download the latest `lawnlauncher-v1.0.0-win64-portable.zip` from [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases).
+1. Download the latest `lawnlauncher-v1.0.1-win64-portable.zip` from [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases).
 2. Extract to a writable folder outside `C:\Program Files\` (for example, `C:\Games\LawnLauncher\`).
 3. Run `lawnlauncher.exe`.
 4. Confirm your detected **Plants vs. Zombies: Garden Warfare 1** directory (`PVZ.Main_Win64_Retail.exe`), pick a mode (**Official EA**, **Offline AI**, **GardenGate**, or **Cypress**), and launch.

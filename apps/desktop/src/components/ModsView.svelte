@@ -13,6 +13,7 @@
     Upload,
     X
   } from "@lucide/svelte";
+  import { handleRovingKeydown } from "../lib/a11y";
   import { subscribeDragDrop } from "../lib/ipc";
   import {
     computeModFilterCounts,
@@ -30,6 +31,7 @@
   let searchQuery = $state("");
   let filterTab = $state<ModFilterTab>("all");
   let fileInputEl = $state<HTMLInputElement | null>(null);
+  let searchInputEl = $state<HTMLInputElement | null>(null);
   let dragHover = $state(false);
 
   const filterCounts = $derived(
@@ -79,9 +81,28 @@
       }
     });
 
+    const handleSearchShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        searchInputEl?.focus();
+        searchInputEl?.select();
+        return;
+      }
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") {
+          e.preventDefault();
+          searchInputEl?.focus();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleSearchShortcut);
+
     return () => {
       disposed = true;
       cleanup?.();
+      window.removeEventListener("keydown", handleSearchShortcut);
     };
   });
 
@@ -167,10 +188,7 @@
     {/if}
 
     <!-- Top Toolbar: Preset Selector + Auto-Sort + Scan Downloads + Import -->
-    <section
-      aria-label="Profile and mod library controls"
-      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-4"
-    >
+    <section aria-label="Profile and mod library controls" class="surface-card rounded-[4px] p-4">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-[220px] flex-1 max-w-[360px]">
           <label
@@ -183,7 +201,7 @@
             id="mods-profile-select"
             value={launcher.editingProfileId}
             onchange={(e) => launcher.selectEditingProfile(e.currentTarget.value)}
-            class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
+            class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
           >
             {#each launcher.bootstrap.profiles as profile (profile.id)}
               <option value={profile.id}>
@@ -246,13 +264,16 @@
           aria-label="Filter mods by tier"
           class="inline-flex flex-wrap gap-1 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-0.5"
         >
-          {#each visibleFilterTabs as tab (tab.id)}
+          {#each visibleFilterTabs as tab, idx (tab.id)}
             {@const active = filterTab === tab.id}
             <button
               type="button"
               role="tab"
               aria-selected={active}
+              tabindex={active ? 0 : -1}
               onclick={() => (filterTab = tab.id)}
+              onkeydown={(e) =>
+                handleRovingKeydown(e, idx, visibleFilterTabs, (next) => (filterTab = next.id))}
               class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-2.5 py-1 text-[12px] font-medium transition-colors {active
                 ? 'bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
                 : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
@@ -276,11 +297,12 @@
           />
           <label for="mod-search-input" class="sr-only">Search mods</label>
           <input
+            bind:this={searchInputEl}
             id="mod-search-input"
             type="text"
             bind:value={searchQuery}
-            placeholder="Filter by name or category..."
-            class="w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] py-1.5 pl-8 pr-8 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
+            placeholder="Filter by name or category... (/)"
+            class="w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] py-1.5 pl-8 pr-8 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
           />
           {#if searchQuery.length > 0}
             <button
@@ -299,7 +321,7 @@
     <!-- Single-Table High-Density Mod Library -->
     <section
       aria-label="Curated and local GW1 mods"
-      class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
+      class="surface-card overflow-hidden rounded-[4px]"
     >
       <div
         class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[12px] text-[var(--fg-secondary)]"
@@ -308,13 +330,13 @@
           Showing {rows.length} of {launcher.bootstrap.mods.length} mods ·
           {editingEnabledCount} enabled in {launcher.editingProfile?.name ?? "preset"}
         </span>
-        <span>Drop .fbmod, .zip, .rar, or .7z files anywhere here to import</span>
+        <span>Drop .fbmod, .zip, .rar, or .7z files here to import</span>
       </div>
 
       {#if rows.length === 0}
         <div class="px-6 py-10 text-center text-[13px] text-[var(--fg-secondary)]">
-          No mods match the current filter. Clear the search box or import a local
-          <code class="mono text-[12px]">.fbmod</code> archive.
+          No mods match this filter. Clear the search box or drop a local
+          <code class="mono text-[12px]">.fbmod</code> archive here.
         </div>
       {:else}
         <ul class="divide-y divide-[var(--border-control)]">
@@ -470,6 +492,11 @@
                     <span class="mono">{dlPct}%</span>
                   </div>
                   <div
+                    role="progressbar"
+                    aria-label="Downloading {dl.filename}"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={dlPct}
                     class="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-[var(--border-control)]"
                   >
                     <div

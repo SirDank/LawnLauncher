@@ -13,8 +13,9 @@ use gw1_assets::importer::{
 };
 use gw1_assets::manifest::ModsManifest;
 use gw1_assets::updater::{
-    check_github_app_update, has_app_rollback_backups, stage_app_update_zip,
-    verify_zip_against_sha256sums, write_detached_swapper_script, AppUpdateCheck,
+    check_github_app_update, download_update_zip_streaming, has_app_rollback_backups,
+    stage_app_update_zip, validate_github_release_asset_url, verify_zip_against_sha256sums,
+    write_detached_swapper_script, AppUpdateCheck,
 };
 use gw1_core::config::AppConfig;
 use gw1_core::db::StateStore;
@@ -324,30 +325,49 @@ pub async fn scan_downloads_for_mods(
     Ok(matched)
 }
 
-#[tauri::command]
-pub fn open_external_url(url: String) -> Result<(), String> {
-    let allowed = url.starts_with("https://www.nexusmods.com/")
-        || url.starts_with("https://gamebanana.com/")
-        || url.starts_with("https://github.com/")
-        || url == "https://dankware.alwaysdata.net/discord"
-        || url == "https://buymeacoffee.com/sirdankk";
+fn validate_external_url(raw: &str) -> Result<String, String> {
+    if raw.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("Blocked external URL containing whitespace or control characters.".into());
+    }
+    let parsed = reqwest::Url::parse(raw)
+        .map_err(|_| "Blocked malformed external URL.".to_string())?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Blocked non-HTTPS or credentialed external URL.".into());
+    }
+    let host = parsed
+        .host_str()
+        .map(|h| h.to_ascii_lowercase())
+        .unwrap_or_default();
+    let allowed = matches!(
+        host.as_str(),
+        "www.nexusmods.com" | "gamebanana.com" | "github.com"
+    ) || parsed.as_str() == "https://dankware.alwaysdata.net/discord"
+        || parsed.as_str() == "https://buymeacoffee.com/sirdankk";
     if !allowed {
         return Err("Blocked external URL outside allowlisted hosts.".into());
     }
+    Ok(parsed.to_string())
+}
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> Result<(), String> {
+    let safe_url = validate_external_url(&url)?;
 
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", &url])
+            .args(["url.dll,FileProtocolHandler", &safe_url])
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(map_err)?;
     }
     #[cfg(not(windows))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+        let _ = std::process::Command::new("xdg-open")
+            .arg(&safe_url)
+            .spawn();
     }
     Ok(())
 }
@@ -474,6 +494,48 @@ pub fn get_cypress_server_status(
     Ok(poll_cypress_server_status(&mut slot, port))
 }
 
+async fn compile_profile_if_needed(
+    app: &AppHandle,
+    state: &SharedAppState,
+    cfg: &AppConfig,
+    profile_id: &str,
+    enabled_mod_paths: &[(PathBuf, String)],
+) -> Result<(), String> {
+    let game_dir = PathBuf::from(
+        cfg.gw1_install_dir
+            .as_deref()
+            .ok_or_else(|| "GW1 install path is not configured".to_string())?,
+    );
+    let worker_exe = state.paths.tools_dir.join("gw1-frosty-worker.exe");
+
+    // Read cached fingerprint and drop MutexGuard BEFORE .await so the future stays Send.
+    let cached_fp = {
+        let store = state.store.lock().map_err(map_err)?;
+        store.get_build_fingerprint(profile_id).map_err(map_err)?
+    };
+
+    let build_outcome = compile_profile_moddata(
+        cached_fp.as_deref(),
+        &worker_exe,
+        &game_dir,
+        profile_id,
+        enabled_mod_paths,
+        |ev: FrostyProgressEvent| {
+            let _ = app.emit("frosty://progress", &ev);
+        },
+    )
+    .await
+    .map_err(map_err)?;
+
+    if !build_outcome.cache_hit {
+        let store = state.store.lock().map_err(map_err)?;
+        store
+            .set_build_fingerprint(profile_id, &build_outcome.fingerprint)
+            .map_err(map_err)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn start_cypress_server(
     app: AppHandle,
@@ -507,36 +569,7 @@ pub async fn start_cypress_server(
 
     let has_mods = !enabled_mod_paths.is_empty();
     if has_mods {
-        let game_dir = PathBuf::from(
-            cfg.gw1_install_dir
-                .as_deref()
-                .ok_or_else(|| "GW1 install path is not configured".to_string())?,
-        );
-        let worker_exe = state.paths.tools_dir.join("gw1-frosty-worker.exe");
-        let cached_fp = {
-            let store = state.store.lock().map_err(map_err)?;
-            store.get_build_fingerprint(&profile_id).map_err(map_err)?
-        };
-
-        let build_outcome = compile_profile_moddata(
-            cached_fp.as_deref(),
-            &worker_exe,
-            &game_dir,
-            &profile_id,
-            &enabled_mod_paths,
-            |ev: FrostyProgressEvent| {
-                let _ = app.emit("frosty://progress", &ev);
-            },
-        )
-        .await
-        .map_err(map_err)?;
-
-        if !build_outcome.cache_hit {
-            let store = state.store.lock().map_err(map_err)?;
-            store
-                .set_build_fingerprint(&profile_id, &build_outcome.fingerprint)
-                .map_err(map_err)?;
-        }
+        compile_profile_if_needed(&app, &state, &cfg, &profile_id, &enabled_mod_paths).await?;
     }
 
     let mut host_cfg = cfg.clone();
@@ -635,38 +668,7 @@ pub async fn launch_gw1(
         && (cfg.active_mode != LaunchMode::OfficialEa || cfg.official_ea_modded);
 
     if has_mods {
-        let game_dir = PathBuf::from(
-            cfg.gw1_install_dir
-                .as_deref()
-                .ok_or_else(|| "GW1 install path is not configured".to_string())?,
-        );
-        let worker_exe = state.paths.tools_dir.join("gw1-frosty-worker.exe");
-
-        // Read cached fingerprint and drop MutexGuard BEFORE .await so future stays Send.
-        let cached_fp = {
-            let store = state.store.lock().map_err(map_err)?;
-            store.get_build_fingerprint(&profile_id).map_err(map_err)?
-        };
-
-        let build_outcome = compile_profile_moddata(
-            cached_fp.as_deref(),
-            &worker_exe,
-            &game_dir,
-            &profile_id,
-            &enabled_mod_paths,
-            |ev: FrostyProgressEvent| {
-                let _ = app.emit("frosty://progress", &ev);
-            },
-        )
-        .await
-        .map_err(map_err)?;
-
-        if !build_outcome.cache_hit {
-            let store = state.store.lock().map_err(map_err)?;
-            store
-                .set_build_fingerprint(&profile_id, &build_outcome.fingerprint)
-                .map_err(map_err)?;
-        }
+        compile_profile_if_needed(&app, &state, &cfg, &profile_id, &enabled_mod_paths).await?;
     }
 
     // Clear prior session banners right before launching
@@ -798,17 +800,12 @@ pub async fn apply_app_update(
     zip_url: String,
     sha256sums_url: String,
 ) -> Result<String, String> {
-    const ALLOWED_RELEASE_PREFIX: &str =
-        "https://github.com/SirDank/LawnLauncher/releases/download/";
-    if !zip_url.starts_with(ALLOWED_RELEASE_PREFIX)
-        || !sha256sums_url.starts_with(ALLOWED_RELEASE_PREFIX)
-    {
-        return Err("Update URLs must point to official SirDank/LawnLauncher Releases.".into());
-    }
+    let safe_zip_url = validate_github_release_asset_url(&zip_url).map_err(map_err)?;
+    let safe_sums_url = validate_github_release_asset_url(&sha256sums_url).map_err(map_err)?;
 
     let sums_text = state
         .http
-        .get(&sha256sums_url)
+        .get(&safe_sums_url)
         .send()
         .await
         .map_err(map_err)?
@@ -818,25 +815,16 @@ pub async fn apply_app_update(
         .await
         .map_err(map_err)?;
 
-    let zip_name = zip_url
+    let zip_name = safe_zip_url
         .rsplit('/')
         .next()
         .filter(|s| is_safe_zip_name(s))
         .unwrap_or("lawnlauncher-update-win64-portable.zip");
     let zip_dest = state.paths.update_staging_dir.join(zip_name);
 
-    let zip_bytes = state
-        .http
-        .get(&zip_url)
-        .send()
-        .await
-        .map_err(map_err)?
-        .error_for_status()
-        .map_err(map_err)?
-        .bytes()
+    download_update_zip_streaming(&state.http, &safe_zip_url, &zip_dest)
         .await
         .map_err(map_err)?;
-    std::fs::write(&zip_dest, &zip_bytes).map_err(map_err)?;
 
     verify_zip_against_sha256sums(&zip_dest, &sums_text).map_err(map_err)?;
     let unpacked = stage_app_update_zip(&state.paths, &zip_dest).map_err(map_err)?;
@@ -938,4 +926,33 @@ fn is_safe_zip_char(b: u8) -> bool {
 
 fn is_safe_zip_name(name: &str) -> bool {
     name.ends_with(".zip") && !name.contains("..") && name.bytes().all(is_safe_zip_char)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_url_validation_allows_only_expected_https_targets() {
+        for ok in [
+            "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
+            "https://gamebanana.com/mods/12345",
+            "https://github.com/SirDank/LawnLauncher/releases",
+            "https://dankware.alwaysdata.net/discord",
+            "https://buymeacoffee.com/sirdankk",
+        ] {
+            assert!(validate_external_url(ok).is_ok(), "should allow {ok}");
+        }
+
+        for bad in [
+            "http://github.com/SirDank/LawnLauncher",
+            "javascript:alert(1)",
+            "https://www.nexusmods.com@evil.example/path",
+            "https://github.com/SirDank/LawnLauncher --flag",
+            "https://dankware.alwaysdata.net/other",
+            "https://evil.example/discord",
+        ] {
+            assert!(validate_external_url(bad).is_err(), "should block {bad}");
+        }
+    }
 }
