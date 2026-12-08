@@ -62,6 +62,8 @@
     launcher.editingProfile ? launcher.editingProfile.mods.filter((m) => m.enabled).length : 0
   );
 
+  const hasActiveFilter = $derived(filterTab !== "all" || searchQuery.trim().length > 0);
+
   $effect(() => {
     let disposed = false;
     let cleanup: (() => void) | null = null;
@@ -112,6 +114,11 @@
     } else {
       fileInputEl?.click();
     }
+  }
+
+  function resetFilters() {
+    searchQuery = "";
+    filterTab = "all";
   }
 
   function handleBrowserFilePick(e: Event) {
@@ -172,97 +179,110 @@
         class="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-6"
       >
         <div
-          class="flex max-w-[440px] flex-col items-center rounded-[8px] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-card)] px-8 py-7 text-center shadow-2xl"
+          class="flex max-w-[440px] flex-col items-center rounded-[8px] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-elevated)] px-8 py-7 text-center"
+          style="box-shadow: var(--shadow-dialog)"
         >
-          <Upload size={26} class="text-[var(--accent)]" />
-          <div class="mt-2.5 text-[15px] font-semibold text-[var(--fg-primary)]">
-            Drop GW1 Mod Archive to Import
+          <Upload size={24} class="text-[var(--accent)]" />
+          <div class="mt-3 text-[15px] font-semibold text-[var(--fg-primary)]">
+            Drop GW1 mod archive to import
           </div>
           <p class="mt-1 text-[12px] text-[var(--fg-secondary)]">
             Supports <code class="mono">.fbmod</code>, <code class="mono">.zip</code>,
-            <code class="mono">.rar</code>, and <code class="mono">.7z</code>. Curated community
-            downloads match their card automatically.
+            <code class="mono">.rar</code>, and <code class="mono">.7z</code>. Curated downloads
+            match their card automatically.
           </p>
         </div>
       </div>
     {/if}
 
-    <!-- Top Toolbar: Preset Selector + Auto-Sort + Scan Downloads + Import -->
-    <section aria-label="Profile and mod library controls" class="surface-card rounded-[4px] p-4">
-      <div class="flex flex-wrap items-end justify-between gap-3">
-        <div class="min-w-[220px] flex-1 max-w-[360px]">
-          <label
-            for="mods-profile-select"
-            class="block text-[12px] font-medium text-[var(--fg-secondary)]"
-          >
-            Editing Launch Preset
-          </label>
-          <select
-            id="mods-profile-select"
-            value={launcher.editingProfileId}
-            onchange={(e) => launcher.selectEditingProfile(e.currentTarget.value)}
-            class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
-          >
-            {#each launcher.bootstrap.profiles as profile (profile.id)}
-              <option value={profile.id}>
-                {profile.name} ({profile.mods.filter((m) => m.enabled).length} enabled)
-              </option>
-            {/each}
-          </select>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!launcher.editingProfile || launcher.resettingDefaults}
-            onclick={() => launcher.resetEditingProfileToDefaults()}
-            title="Restore the default mod selection and load order for this preset"
-            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-45"
-          >
-            <RotateCcw size={14} />
-            {launcher.resettingDefaults ? "Resetting..." : "Reset to Defaults"}
-          </button>
-
-          <button
-            type="button"
-            disabled={!launcher.editingProfile || editingEnabledCount < 2}
-            onclick={() => launcher.autoSortMods()}
-            title="Sort compile load order automatically (QoL -> Gameplay -> Local -> Visuals/UI -> Diagnostics)"
-            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-45"
-          >
-            <ArrowUpDown size={14} />
-            Auto-Sort
-          </button>
-
-          <button
-            type="button"
-            disabled={launcher.scanningDownloads}
-            onclick={() => launcher.scanDownloads()}
-            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-50"
-          >
-            <FolderSearch size={14} />
-            {launcher.scanningDownloads ? "Scanning..." : "Scan Downloads"}
-          </button>
-
-          <button
-            type="button"
-            onclick={triggerImport}
-            class="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-          >
-            <Upload size={14} />
-            Import Mod
-          </button>
+    <!-- Top Command Row: Preset Switcher + Actions -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="text-[12px] font-medium text-[var(--fg-secondary)]">Preset</span>
+        <div
+          role="radiogroup"
+          aria-label="Editing launch preset"
+          class="inline-flex rounded-[8px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-1"
+        >
+          {#each launcher.bootstrap.profiles as profile, idx (profile.id)}
+            {@const selected = launcher.editingProfileId === profile.id}
+            {@const count = profile.mods.filter((m) => m.enabled).length}
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              tabindex={selected ? 0 : -1}
+              onclick={() => launcher.selectEditingProfile(profile.id)}
+              onkeydown={(e) =>
+                launcher.bootstrap &&
+                handleRovingKeydown(e, idx, launcher.bootstrap.profiles, (next) =>
+                  launcher.selectEditingProfile(next.id)
+                )}
+              class="inline-flex items-center gap-2 whitespace-nowrap rounded-[6px] px-3 py-1.5 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 {selected
+                ? 'bg-[var(--bg-card)] font-semibold text-[var(--fg-primary)] shadow-[var(--shadow-control)]'
+                : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
+            >
+              <span>{profile.name}</span>
+              <span class="tabular text-[11px] text-[var(--fg-tertiary)]">{count}</span>
+            </button>
+          {/each}
         </div>
       </div>
 
-      <!-- Search & Filter Bar -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={!launcher.editingProfile || launcher.resettingDefaults}
+          onclick={() => launcher.resetEditingProfileToDefaults()}
+          title="Restore default mod selection and load order for this preset"
+          class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
+        >
+          <RotateCcw size={13} />
+          {launcher.resettingDefaults ? "Resetting…" : "Reset Defaults"}
+        </button>
+
+        <button
+          type="button"
+          disabled={!launcher.editingProfile || editingEnabledCount < 2}
+          onclick={() => launcher.autoSortMods()}
+          title="Sort load order automatically (QoL → Gameplay → Local → Visuals → Diagnostics)"
+          class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
+        >
+          <ArrowUpDown size={13} />
+          Auto-Sort
+        </button>
+
+        <button
+          type="button"
+          disabled={launcher.scanningDownloads}
+          onclick={() => launcher.scanDownloads()}
+          class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
+        >
+          <FolderSearch size={13} />
+          {launcher.scanningDownloads ? "Scanning…" : "Scan Downloads"}
+        </button>
+
+        <button
+          type="button"
+          onclick={triggerImport}
+          class="fluent-btn-primary px-3.5 py-1.5 text-[12px]"
+        >
+          <Upload size={13} />
+          Import Mod
+        </button>
+      </div>
+    </div>
+
+    <!-- Unified Mod Library Table -->
+    <section aria-label="Curated and local GW1 mods" class="surface-card overflow-hidden">
+      <!-- Integrated Filter Tabs & Search Header -->
       <div
-        class="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-control)] pt-3.5"
+        class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2.5"
       >
         <div
           role="tablist"
           aria-label="Filter mods by tier"
-          class="inline-flex flex-wrap gap-1 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-0.5"
+          class="inline-flex flex-wrap gap-1 rounded-[6px] border border-[var(--border-control)] bg-[var(--bg-base)]/60 p-0.5"
         >
           {#each visibleFilterTabs as tab, idx (tab.id)}
             {@const active = filterTab === tab.id}
@@ -274,69 +294,86 @@
               onclick={() => (filterTab = tab.id)}
               onkeydown={(e) =>
                 handleRovingKeydown(e, idx, visibleFilterTabs, (next) => (filterTab = next.id))}
-              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-2.5 py-1 text-[12px] font-medium transition-colors {active
-                ? 'bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
+              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2.5 py-1 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 {active
+                ? 'bg-[var(--bg-card)] font-semibold text-[var(--fg-primary)] shadow-[var(--shadow-control)]'
                 : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
             >
               <span>{tab.label}</span>
-              <span
-                class="tabular text-[11px] {active
-                  ? 'text-[var(--accent-fg)]/80'
-                  : 'text-[var(--fg-secondary)]/80'}"
-              >
+              <span class="tabular text-[11px] text-[var(--fg-tertiary)]">
                 {filterCounts[tab.id]}
               </span>
             </button>
           {/each}
         </div>
 
-        <div class="relative min-w-[220px] max-w-[320px] flex-1">
+        <div class="relative min-w-[220px] max-w-[300px] flex-1">
           <Search
             size={14}
-            class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-secondary)]"
+            class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-tertiary)]"
           />
-          <label for="mod-search-input" class="sr-only">Search mods</label>
+          <label for="mod-search-input" class="sr-only">Filter mods</label>
           <input
             bind:this={searchInputEl}
             id="mod-search-input"
             type="text"
+            autocomplete="off"
             bind:value={searchQuery}
-            placeholder="Filter by name or category... (/)"
-            class="w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] py-1.5 pl-8 pr-8 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
+            placeholder="Filter mods…"
+            class="fluent-input w-full py-1.5 pl-8 pr-8 text-[12px]"
           />
           {#if searchQuery.length > 0}
             <button
               type="button"
               onclick={() => (searchQuery = "")}
-              aria-label="Clear search"
-              class="absolute right-2 top-1/2 -translate-y-1/2 rounded-[3px] p-0.5 text-[var(--fg-secondary)] hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
+              aria-label="Clear filter"
+              class="absolute right-2 top-1/2 -translate-y-1/2 rounded-[4px] p-0.5 text-[var(--fg-secondary)] hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
             >
               <X size={13} />
             </button>
+          {:else}
+            <kbd
+              aria-hidden="true"
+              class="fluent-kbd pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 opacity-65"
+            >
+              /
+            </kbd>
           {/if}
         </div>
       </div>
-    </section>
-
-    <!-- Single-Table High-Density Mod Library -->
-    <section
-      aria-label="Curated and local GW1 mods"
-      class="surface-card overflow-hidden rounded-[4px]"
-    >
-      <div
-        class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[12px] text-[var(--fg-secondary)]"
-      >
-        <span class="tabular">
-          Showing {rows.length} of {launcher.bootstrap.mods.length} mods ·
-          {editingEnabledCount} enabled in {launcher.editingProfile?.name ?? "preset"}
-        </span>
-        <span>Drop .fbmod, .zip, .rar, or .7z files here to import</span>
-      </div>
 
       {#if rows.length === 0}
-        <div class="px-6 py-10 text-center text-[13px] text-[var(--fg-secondary)]">
-          No mods match this filter. Clear the search box or drop a local
-          <code class="mono text-[12px]">.fbmod</code> archive here.
+        <div class="flex flex-col items-center justify-center px-6 py-12 text-center">
+          <p class="text-[13px] font-medium text-[var(--fg-primary)]">
+            {filterTab === "local" && searchQuery.trim().length === 0
+              ? "No local mods imported yet"
+              : "No mods match your current filter"}
+          </p>
+          <p class="mt-1 text-[12px] text-[var(--fg-secondary)]">
+            {filterTab === "local" && searchQuery.trim().length === 0
+              ? "Drop a .fbmod, .zip, .rar, or .7z archive anywhere here, or import a file."
+              : "Clear the search query or reset filters to view all available mods."}
+          </p>
+          <div class="mt-4 flex items-center gap-2">
+            {#if hasActiveFilter}
+              <button
+                type="button"
+                onclick={resetFilters}
+                class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
+              >
+                Reset filters
+              </button>
+            {/if}
+            {#if filterTab === "local"}
+              <button
+                type="button"
+                onclick={triggerImport}
+                class="fluent-btn-primary px-3 py-1.5 text-[12px]"
+              >
+                <Upload size={13} />
+                Import Mod
+              </button>
+            {/if}
+          </div>
         </div>
       {:else}
         <ul class="divide-y divide-[var(--border-control)]">
@@ -355,12 +392,12 @@
             {@const canToggle =
               row.enabled || row.mod.installed || row.mod.download_policy === "on_enable"}
             <li
-              class="px-4 py-3 transition-colors {row.enabled
-                ? 'bg-[var(--bg-accent-subtle)]/40 hover:bg-[var(--bg-accent-subtle)]/70'
+              class="px-4 py-3 transition-colors duration-150 {row.enabled
+                ? 'bg-[var(--bg-accent-subtle)]/35 hover:bg-[var(--bg-accent-subtle)]/65'
                 : 'hover:bg-[var(--hover-subtle)]'}"
             >
-              <div class="flex items-center justify-between gap-4">
-                <!-- Left: Toggle + Metadata -->
+              <div class="flex items-start justify-between gap-4">
+                <!-- Left: Toggle + Fixed Load-Order Column + Details -->
                 <div class="flex min-w-0 flex-1 items-start gap-3">
                   <ToggleSwitch
                     checked={row.enabled}
@@ -376,69 +413,74 @@
                     ontoggle={() => launcher.toggleMod(row.mod, !row.enabled)}
                   />
 
+                  <span
+                    class="mono mt-0.5 w-6 shrink-0 text-right text-[12px] {row.enabled
+                      ? 'font-semibold text-[var(--accent)]'
+                      : 'text-[var(--fg-tertiary)]/55'}"
+                  >
+                    {row.enabled ? `#${row.enabledIndex + 1}` : "—"}
+                  </span>
+
                   <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      {#if row.enabled}
-                        <span class="mono text-[11px] font-semibold text-[var(--accent)]">
-                          #{row.enabledIndex + 1}
-                        </span>
-                      {/if}
                       <span class="text-[13px] font-semibold text-[var(--fg-primary)]">
                         {row.mod.name}
                       </span>
-                      <span class="tabular text-[12px] text-[var(--fg-secondary)]">
+                      <span class="tabular text-[12px] text-[var(--fg-tertiary)]">
                         v{row.mod.version} · {formatBytes(row.mod.size_bytes)} ·
                         {formatCategoryLabel(row.mod.category)}
                       </span>
                     </div>
 
-                    <p class="mt-0.5 text-[12px] leading-snug text-[var(--fg-secondary)]">
+                    <p class="mt-0.5 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
                       {row.mod.description}
                     </p>
 
-                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                      {#if row.mod.installed && row.mod.local_import}
-                        <span class="inline-flex items-center gap-1 text-[var(--status-nominal)]">
-                          <CheckCircle2 size={11} />
-                          Local import
-                        </span>
-                      {:else if !row.mod.installed && !externalHeavy && row.mod.download_policy === "bundled"}
-                        <span class="inline-flex items-center gap-1 text-[var(--fg-secondary)]">
-                          <Download size={11} />
-                          Not installed yet · Drop or import to add
-                        </span>
-                      {:else if !row.mod.installed && !externalHeavy}
-                        <span class="inline-flex items-center gap-1 text-[var(--accent)]">
-                          <Download size={11} />
-                          Downloads when enabled
-                        </span>
-                      {/if}
+                    {#if (row.mod.installed && row.mod.local_import) || !row.mod.installed || row.mod.opt_in_mutator || row.mod.guardrails.warn_in_modes.includes("official_ea") || conflictNames.length > 0}
+                      <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                        {#if row.mod.installed && row.mod.local_import}
+                          <span class="inline-flex items-center gap-1 text-[var(--status-nominal)]">
+                            <CheckCircle2 size={11} />
+                            Local import
+                          </span>
+                        {:else if !row.mod.installed && !externalHeavy && row.mod.download_policy === "bundled"}
+                          <span class="inline-flex items-center gap-1 text-[var(--fg-secondary)]">
+                            <Download size={11} />
+                            Not installed · Drop or import to add
+                          </span>
+                        {:else if !row.mod.installed && !externalHeavy}
+                          <span class="inline-flex items-center gap-1 text-[var(--accent)]">
+                            <Download size={11} />
+                            Downloads when enabled
+                          </span>
+                        {/if}
 
-                      {#if row.mod.opt_in_mutator}
-                        <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">
-                          <AlertTriangle size={11} />
-                          Opt-in utility
-                        </span>
-                      {/if}
+                        {#if row.mod.opt_in_mutator}
+                          <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">
+                            <AlertTriangle size={11} />
+                            Opt-in utility
+                          </span>
+                        {/if}
 
-                      {#if row.mod.guardrails.warn_in_modes.includes("official_ea")}
-                        <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">
-                          <AlertTriangle size={11} />
-                          Offline / Private recommended
-                        </span>
-                      {/if}
+                        {#if row.mod.guardrails.warn_in_modes.includes("official_ea")}
+                          <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">
+                            <AlertTriangle size={11} />
+                            Offline / Private only
+                          </span>
+                        {/if}
 
-                      {#if conflictNames.length > 0}
-                        <span class="text-[var(--fg-secondary)]">
-                          Conflicts with: {conflictNames.join(", ")}
-                        </span>
-                      {/if}
-                    </div>
+                        {#if conflictNames.length > 0}
+                          <span class="text-[var(--fg-tertiary)]">
+                            Conflicts with: {conflictNames.join(", ")}
+                          </span>
+                        {/if}
+                      </div>
+                    {/if}
                   </div>
                 </div>
 
-                <!-- Right: External Download Action or Load Order Controls -->
-                <div class="flex shrink-0 items-center gap-1.5">
+                <!-- Right: External Link or Reorder Controls -->
+                <div class="flex shrink-0 items-center gap-1.5 pt-0.5">
                   {#if !row.mod.installed && row.mod.external_url}
                     <a
                       href={row.mod.external_url}
@@ -450,7 +492,7 @@
                         }
                         launcher.openExternalModPage(row.mod);
                       }}
-                      class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-accent-subtle)] bg-[var(--bg-accent-subtle)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] transition-colors hover:border-[var(--accent)]"
+                      class="fluent-btn px-2.5 py-1 text-[12px] font-medium"
                     >
                       <ExternalLink size={12} class="text-[var(--accent)]" />
                       Get on {sourceLabel}
@@ -463,7 +505,7 @@
                       disabled={row.enabledIndex <= 0}
                       onclick={() => launcher.moveModOrder(row.mod.id, -1)}
                       aria-label="Move {row.mod.name} up"
-                      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] p-1 text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-35"
+                      class="fluent-btn p-1.5"
                     >
                       <ArrowUp size={13} />
                     </button>
@@ -472,7 +514,7 @@
                       disabled={row.enabledIndex >= row.totalEnabled - 1}
                       onclick={() => launcher.moveModOrder(row.mod.id, 1)}
                       aria-label="Move {row.mod.name} down"
-                      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] p-1 text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-35"
+                      class="fluent-btn p-1.5"
                     >
                       <ArrowDown size={13} />
                     </button>
@@ -481,7 +523,7 @@
               </div>
 
               {#if dl}
-                <div class="mt-2.5 pl-[50px]">
+                <div class="mt-2.5 pl-16">
                   <div
                     class="flex items-center justify-between text-[11px] text-[var(--fg-secondary)]"
                   >
@@ -497,10 +539,10 @@
                     aria-valuemin={0}
                     aria-valuemax={100}
                     aria-valuenow={dlPct}
-                    class="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-[var(--border-control)]"
+                    class="mt-1 h-1 w-full overflow-hidden rounded-full bg-[var(--border-control)]"
                   >
                     <div
-                      class="h-full bg-[var(--accent)] transition-all duration-150"
+                      class="h-full bg-[var(--accent)] transition-[width] duration-150"
                       style="width: {dlPct}%"
                     ></div>
                   </div>
@@ -510,6 +552,16 @@
           {/each}
         </ul>
       {/if}
+
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[11px] text-[var(--fg-tertiary)]"
+      >
+        <span class="tabular">
+          Showing {rows.length} of {launcher.bootstrap.mods.length} mods · {editingEnabledCount} enabled
+          in {launcher.editingProfile?.name ?? "preset"}
+        </span>
+        <span>Drop .fbmod, .zip, .rar, or .7z files anywhere to import</span>
+      </div>
     </section>
   </div>
 {/if}

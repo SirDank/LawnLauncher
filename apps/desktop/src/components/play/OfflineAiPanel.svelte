@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Bot, ChevronDown, ChevronRight, Info } from "@lucide/svelte";
+  import { ChevronDown, ChevronRight } from "@lucide/svelte";
   import { launcher } from "../../lib/state.svelte";
   import ToggleSwitch from "../ToggleSwitch.svelte";
 
@@ -29,83 +29,47 @@
 </script>
 
 {#if launcher.bootstrap && launcher.config}
-  <div class="space-y-4">
-    <div>
-      <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">
-        Offline AI &amp; Map Loader
-      </h2>
-      <p class="mt-0.5 text-[13px] text-[var(--fg-secondary)]">
-        Starts directly in a Garden Ops map with Map Loader ready. No EA App or admin prompt needed.
-      </p>
-    </div>
-
-    <div
-      class="rounded-[4px] border border-[var(--border-accent-subtle)] bg-[var(--bg-accent-subtle)] px-4 py-3 text-[12px] leading-relaxed"
-    >
-      <div class="flex items-start gap-2.5">
-        <Info size={15} class="mt-0.5 shrink-0 text-[var(--accent)]" />
-        <div class="space-y-1 text-[var(--fg-secondary)]">
-          <div class="text-[13px] font-semibold text-[var(--fg-primary)]">
-            Starting AI bot matches
-          </div>
-          <p>
-            GW1 boots into <strong class="text-[var(--fg-primary)]">Garden Ops</strong> first so the match
-            initializes cleanly (stock Garden Ops does not include friendly bots).
-          </p>
-          <p>
-            Once you spawn in, press
-            <kbd
-              class="mono mx-0.5 rounded-[3px] border border-[var(--border-strong)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--fg-primary)]"
-            >
-              INSERT
-            </kbd>
-            to open <strong class="text-[var(--fg-primary)]">PvZ GW Map Loader</strong> and switch
-            to
-            <strong class="text-[var(--fg-primary)]">Team Vanquish</strong>,
-            <strong class="text-[var(--fg-primary)]">Suburbination</strong>, or
-            <strong class="text-[var(--fg-primary)]">Gardens &amp; Graveyards</strong> with full AI bots.
-          </p>
-        </div>
-      </div>
-    </div>
-
+  <div class="space-y-5">
     <div>
       <label
         for="offline-preset-select"
         class="block text-[12px] font-medium text-[var(--fg-secondary)]"
       >
-        Initial Garden Ops Entry Map
+        Entry Map (Garden Ops)
       </label>
       <select
         id="offline-preset-select"
         value={launcher.config.offline_ai.preset_id}
         onchange={handleOfflinePresetChange}
-        class="mt-1.5 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-2 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
+        class="fluent-select mt-1.5 w-full px-3 py-2 text-[13px]"
       >
         {#each launcher.bootstrap.offline_presets as preset (preset.id)}
           <option value={preset.id}>{preset.label}</option>
         {/each}
       </select>
-      {#if selectedPreset}
-        <p class="mt-1 text-[11px] text-[var(--fg-secondary)]">{selectedPreset.notes}</p>
+      <p class="mt-2 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
+        Boots into Garden Ops first so the match initializes cleanly. Once spawned, press
+        <kbd class="fluent-kbd mx-1">INSERT</kbd>
+        for Map Loader to switch into Team Vanquish, Suburbination, or Gardens &amp; Graveyards.
+      </p>
+      {#if selectedPreset && selectedPreset.id !== "ops-garden-center"}
+        <p class="mt-1 text-[11px] text-[var(--fg-tertiary)]">{selectedPreset.notes}</p>
       {/if}
     </div>
 
     <div
-      class="flex items-start justify-between gap-4 border-t border-[var(--border-control)] pt-3.5"
+      class="flex items-start justify-between gap-4 border-t border-[var(--border-control)] pt-4"
     >
       <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-2">
-          <Bot size={14} class="text-[var(--accent)]" />
+        <div class="flex flex-wrap items-baseline gap-2">
           <span class="text-[13px] font-semibold text-[var(--fg-primary)]">AI Bots</span>
-          <span class="mono text-[11px] text-[var(--fg-secondary)]">
-            {launcher.aiBotsEnabled ? "ON · 24v24 max (PrivatePlayGW1)" : "OFF · Solo only"}
+          <span class="tabular text-[12px] text-[var(--fg-secondary)]">
+            {launcher.aiBotsEnabled ? "On · 24v24 max (PrivatePlayGW1)" : "Off · Solo only"}
           </span>
         </div>
-        <p class="mt-1 text-[12px] leading-snug text-[var(--fg-secondary)]">
-          Bot count is fixed at 24v24 by <code class="mono text-[11px]">PrivatePlayGW1</code> and
-          activates in Team Vanquish, Suburbination, and Gardens &amp; Graveyards after switching
-          maps with <kbd class="mono text-[11px]">INSERT</kbd>.
+        <p class="mt-1 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
+          Fills Team Vanquish, Suburbination, and Gardens &amp; Graveyards matches with bots once
+          you switch maps.
         </p>
       </div>
       <ToggleSwitch
@@ -116,12 +80,36 @@
       />
     </div>
 
+    <div class="border-t border-[var(--border-control)] pt-4">
+      <label class="flex cursor-pointer items-center gap-2.5 text-[13px] text-[var(--fg-primary)]">
+        <input
+          type="checkbox"
+          checked={launcher.config.offline_ai.enable_cinematic_tools}
+          onchange={(e) =>
+            launcher.config &&
+            launcher.updateConfig({
+              offline_ai: {
+                ...launcher.config.offline_ai,
+                enable_cinematic_tools: e.currentTarget.checked
+              }
+            })}
+          class="fluent-checkbox"
+        />
+        <span>
+          Cinematic Tools
+          <span class="ml-1.5 text-[12px] text-[var(--fg-secondary)]">
+            Free-cam and HUD toggle
+          </span>
+        </span>
+      </label>
+    </div>
+
     <div class="border-t border-[var(--border-control)] pt-3">
       <button
         type="button"
         aria-expanded={showAdvancedMapArgs}
         onclick={() => (showAdvancedMapArgs = !showAdvancedMapArgs)}
-        class="flex w-full items-center justify-between rounded-[4px] px-1 py-1 text-[12px] font-medium text-[var(--fg-secondary)] transition-colors hover:text-[var(--fg-primary)]"
+        class="flex w-full items-center justify-between rounded-[6px] px-1 py-1.5 text-[12px] font-medium text-[var(--fg-secondary)] transition-colors hover:text-[var(--fg-primary)]"
       >
         <span class="flex items-center gap-1.5">
           {#if showAdvancedMapArgs}
@@ -131,13 +119,13 @@
           {/if}
           Advanced map arguments
         </span>
-        <span class="mono text-[11px] text-[var(--fg-secondary)]">
+        <span class="mono text-[11px] text-[var(--fg-tertiary)]">
           {launcher.config.offline_ai.layer_inclusion}
         </span>
       </button>
 
       {#if showAdvancedMapArgs}
-        <div class="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label
               for="offline-level-path"
@@ -148,6 +136,8 @@
             <input
               id="offline-level-path"
               type="text"
+              autocomplete="off"
+              spellcheck={false}
               value={launcher.config.offline_ai.level_path}
               oninput={(e) =>
                 launcher.config &&
@@ -157,7 +147,7 @@
                     level_path: e.currentTarget.value
                   }
                 })}
-              class="mono mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[12px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
+              class="fluent-input mono mt-1.5 w-full px-3 py-1.5 text-[12px]"
             />
           </div>
           <div>
@@ -170,6 +160,8 @@
             <input
               id="offline-layer-inclusion"
               type="text"
+              autocomplete="off"
+              spellcheck={false}
               value={launcher.config.offline_ai.layer_inclusion}
               oninput={(e) =>
                 launcher.config &&
@@ -179,33 +171,11 @@
                     layer_inclusion: e.currentTarget.value
                   }
                 })}
-              class="mono mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-[12px] text-[var(--fg-primary)] focus:border-[var(--accent)]"
+              class="fluent-input mono mt-1.5 w-full px-3 py-1.5 text-[12px]"
             />
           </div>
         </div>
       {/if}
     </div>
-
-    <label
-      class="flex cursor-pointer items-center gap-2.5 border-t border-[var(--border-control)] pt-3 text-[13px] text-[var(--fg-primary)]"
-    >
-      <input
-        type="checkbox"
-        checked={launcher.config.offline_ai.enable_cinematic_tools}
-        onchange={(e) =>
-          launcher.config &&
-          launcher.updateConfig({
-            offline_ai: {
-              ...launcher.config.offline_ai,
-              enable_cinematic_tools: e.currentTarget.checked
-            }
-          })}
-        class="h-4 w-4 accent-[var(--accent)]"
-      />
-      <span>
-        Enable GW1 Cinematic Tools
-        <span class="ml-1 text-[12px] text-[var(--fg-secondary)]">(free-cam &amp; HUD toggle)</span>
-      </span>
-    </label>
   </div>
 {/if}

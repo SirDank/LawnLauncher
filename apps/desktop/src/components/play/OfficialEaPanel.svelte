@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CheckCircle2, ShieldAlert } from "@lucide/svelte";
+  import { ShieldAlert } from "@lucide/svelte";
   import { handleRovingKeydown } from "../../lib/a11y";
   import { launcher } from "../../lib/state.svelte";
 
@@ -8,28 +8,20 @@
       {
         id: "vanilla",
         title: "Stock Vanilla",
-        body: "Launches completely stock with no mods or custom data paths. Best for standard online matchmaking.",
+        body: "Clean stock launch with no mods or custom data paths.",
         modded: false
       },
       {
         id: "modded",
         title: "Modded Official",
-        body: "Applies your visual and QoL preset through the EA App, then restores your normal setup automatically on exit.",
+        body: "Applies your Official preset through EA App and restores stock settings on exit.",
         modded: true
       }
     ];
 </script>
 
 {#if launcher.config}
-  <div class="space-y-4">
-    <div>
-      <h2 class="text-[14px] font-semibold text-[var(--fg-primary)]">Official EA Launch</h2>
-      <p class="mt-0.5 text-[13px] text-[var(--fg-secondary)]">
-        Private server plugins and proxy DLLs are cleared automatically before starting through the
-        EA App.
-      </p>
-    </div>
-
+  <div class="space-y-5">
     <div
       role="radiogroup"
       aria-label="Official EA launch type"
@@ -47,40 +39,45 @@
             handleRovingKeydown(e, idx, EA_VARIANTS, (next) =>
               launcher.updateConfig({ official_ea_modded: next.modded })
             )}
-          class="rounded-[4px] border px-3.5 py-3 text-left transition-colors {selected
+          class="flex items-start gap-3 rounded-[6px] border px-4 py-3.5 text-left transition-[background-color,border-color] duration-100 {selected
             ? 'border-[var(--accent)] bg-[var(--bg-accent-subtle)]'
             : 'border-[var(--border-control)] bg-[var(--bg-panel)] hover:border-[var(--border-strong)] hover:bg-[var(--hover-subtle)]'}"
         >
-          <div
-            class="flex items-center justify-between text-[13px] font-semibold text-[var(--fg-primary)]"
+          <span
+            aria-hidden="true"
+            class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color] duration-100 {selected
+              ? 'border-[var(--accent)] bg-[var(--accent)]'
+              : 'border-[var(--border-strong)] bg-[var(--bg-field)]'}"
           >
-            <span>{variant.title}</span>
             {#if selected}
-              <CheckCircle2
-                size={14}
-                class={variant.modded ? "text-[var(--accent)]" : "text-[var(--status-nominal)]"}
-              />
+              <span class="h-1.5 w-1.5 rounded-full bg-[var(--accent-fg)]"></span>
             {/if}
+          </span>
+
+          <div class="min-w-0 flex-1">
+            <div class="text-[13px] font-semibold text-[var(--fg-primary)]">
+              {variant.title}
+            </div>
+            <p class="mt-1 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
+              {variant.body}
+            </p>
           </div>
-          <p class="mt-1 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
-            {variant.body}
-          </p>
         </button>
       {/each}
     </div>
 
     {#if launcher.config.official_ea_modded}
       <div
-        class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-control)] pt-3.5"
+        class="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border-control)] pt-4"
       >
-        <div class="min-w-0 flex-1 text-[12px] text-[var(--fg-secondary)]">
-          <span class="font-medium text-[var(--fg-primary)]"> Mods not showing up in EA App? </span>
+        <div class="min-w-0 flex-1 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
+          <span class="font-medium text-[var(--fg-primary)]">Mods not loading via EA App?</span>
           Restart the EA Background Service once as administrator so it picks up the active mod folder.
         </div>
         <button
           type="button"
           onclick={() => launcher.restartEaServiceUac()}
-          class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[12px] font-medium text-[var(--fg-primary)] transition-colors hover:bg-[var(--hover-subtle)]"
+          class="fluent-btn shrink-0 px-3 py-1.5 text-[12px] font-medium"
         >
           <ShieldAlert size={13} class="text-[var(--status-warning)]" />
           Restart EA Service (Admin)

@@ -98,7 +98,7 @@
     onclick={(e) => handleBackdropClick(e, () => launcher.cancelGuardrailModal())}
   >
     <div
-      class="w-full max-w-[560px] rounded-[8px] border border-[var(--border-control)] bg-[var(--bg-elevated)]"
+      class="w-full max-w-[540px] rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
       style="box-shadow: var(--shadow-dialog)"
     >
       <div
@@ -109,21 +109,23 @@
             Pre-launch compatibility check
           </h2>
           <p class="mt-0.5 text-[13px] text-[var(--fg-secondary)]">
-            Review these mod conflicts or Official EA risks before starting. You can still override
-            and launch.
+            Review these mod conflicts or Official EA risks before starting. You can still launch
+            anyway.
           </p>
         </div>
         <button
           type="button"
           onclick={() => launcher.cancelGuardrailModal()}
           aria-label="Close compatibility dialog"
-          class="rounded-[4px] p-1 text-[var(--fg-secondary)] transition-colors hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
+          class="rounded-[6px] p-1 text-[var(--fg-secondary)] transition-colors hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
         >
           <X size={16} />
         </button>
       </div>
 
-      <div class="max-h-[340px] divide-y divide-[var(--border-control)] overflow-y-auto px-5 py-1">
+      <div
+        class="max-h-80 divide-y divide-[var(--border-control)] overflow-y-auto overscroll-contain px-5 py-1"
+      >
         {#each launcher.pendingGuardrails as finding (finding.code)}
           <div class="py-3.5">
             <div class="flex items-center gap-2 text-[13px] font-semibold">
@@ -135,14 +137,14 @@
                 <Info size={15} class="shrink-0 text-[var(--accent)]" />
               {/if}
               <span class={severityColor(finding.severity)}>{severityLabel(finding.severity)}</span>
-              <span class="text-[var(--fg-secondary)]">·</span>
+              <span class="text-[var(--fg-tertiary)]">·</span>
               <span class="text-[var(--fg-primary)]">{finding.title}</span>
             </div>
             <p class="mt-1.5 text-[13px] leading-relaxed text-[var(--fg-secondary)]">
               {finding.message}
             </p>
             {#if finding.affected_mod_ids.length > 0}
-              <p class="mono mt-1.5 text-[11px] text-[var(--fg-secondary)]">
+              <p class="mono mt-1.5 text-[11px] text-[var(--fg-tertiary)]">
                 Affected: {finding.affected_mod_ids.join(", ")}
               </p>
             {/if}
@@ -157,14 +159,14 @@
           bind:this={guardrailFallbackBtn}
           type="button"
           onclick={() => launcher.cancelGuardrailModal()}
-          class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] transition-colors hover:bg-[var(--hover-subtle)]"
+          class="fluent-btn px-3.5 py-1.5 text-[13px] font-medium"
         >
           Cancel
         </button>
         <button
           type="button"
           onclick={() => launcher.confirmLaunchAnyway()}
-          class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] transition-colors hover:bg-[var(--hover-subtle)]"
+          class="fluent-btn px-3.5 py-1.5 text-[13px] font-medium"
         >
           Launch Anyway
         </button>
@@ -173,7 +175,7 @@
             bind:this={guardrailPrimaryBtn}
             type="button"
             onclick={() => launcher.confirmLaunchResolveAuto()}
-            class="rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:opacity-90"
+            class="fluent-btn-primary px-3.5 py-1.5 text-[13px]"
           >
             Resolve Automatically
           </button>
@@ -194,14 +196,14 @@
     onclick={(e) => handleBackdropClick(e, handleMutatorCancel)}
   >
     <div
-      class="w-full max-w-[480px] rounded-[8px] border border-[var(--border-control)] bg-[var(--bg-elevated)]"
+      class="w-full max-w-[460px] rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
       style="box-shadow: var(--shadow-dialog)"
     >
       <div
         class="flex items-start justify-between gap-4 border-b border-[var(--border-control)] px-5 py-4"
       >
-        <div class="flex items-center gap-2">
-          <AlertTriangle size={17} class="shrink-0 text-[var(--status-warning)]" />
+        <div class="flex items-center gap-2.5">
+          <AlertTriangle size={16} class="shrink-0 text-[var(--status-warning)]" />
           <h2 id="mutator-modal-title" class="text-[15px] font-semibold text-[var(--fg-primary)]">
             Enable opt-in utility mod?
           </h2>
@@ -210,21 +212,20 @@
           type="button"
           onclick={handleMutatorCancel}
           aria-label="Close opt-in confirmation dialog"
-          class="rounded-[4px] p-1 text-[var(--fg-secondary)] transition-colors hover:bg-[var(--hover-subtle)]"
+          class="rounded-[6px] p-1 text-[var(--fg-secondary)] transition-colors hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
         >
           <X size={16} />
         </button>
       </div>
 
       <div class="px-5 py-4 text-[13px] leading-relaxed text-[var(--fg-secondary)]">
-        <p class="font-medium text-[var(--fg-primary)]">{launcher.pendingMutatorConfirm.name}</p>
+        <p class="font-semibold text-[var(--fg-primary)]">{launcher.pendingMutatorConfirm.name}</p>
         <p class="mt-1.5">
           {launcher.pendingMutatorConfirm.guardrails.warning_message ??
             launcher.pendingMutatorConfirm.description}
         </p>
-        <p class="mt-2.5 text-[12px]">
-          Opt-in gameplay or save utilities stay off by default and are never turned on
-          automatically.
+        <p class="mt-2.5 text-[12px] text-[var(--fg-tertiary)]">
+          Opt-in utilities stay off by default and are never turned on automatically.
         </p>
       </div>
 
@@ -235,14 +236,14 @@
           bind:this={mutatorCancelBtn}
           type="button"
           onclick={handleMutatorCancel}
-          class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] transition-colors hover:bg-[var(--hover-subtle)]"
+          class="fluent-btn px-3.5 py-1.5 text-[13px] font-medium"
         >
           Keep Disabled
         </button>
         <button
           type="button"
           onclick={handleMutatorConfirm}
-          class="rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] transition hover:opacity-90"
+          class="fluent-btn-primary px-3.5 py-1.5 text-[13px]"
         >
           Enable Anyway
         </button>

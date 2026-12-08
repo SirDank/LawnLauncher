@@ -4,7 +4,7 @@
 
 Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headless `.NET Framework 4.8` Frosty `ModData` worker. Ships as a single portable Windows 10/11 ZIP with all 13 curated Core Pack `.fbmod` mods, 4 native GW1 tool DLLs, and zero installer footprint.
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2ea043.svg)](LICENSE)
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2ea043.svg)](LICENSE) · [Changelog](CHANGELOG.md)
 
 ---
 
@@ -45,13 +45,13 @@ LawnLauncher supports all four ways to play **Garden Warfare 1** cleanly from on
    - **Modded Official** applies your **Official** (`official-safe`) visual/QoL `ModData` preset, monitors EA App DRM relaunches of `PVZ.Main_Win64_Retail.exe`, and restores `HKCU` `GAME_DATA_DIR` automatically on exit (guarded by `data/session_guard.json`). On-demand UAC is only requested if you click **Restart EA Service (Admin)**.
 2. **Offline AI & Map Loader (`INSERT`)**
    - Uses the shared **Private** (`private`) preset and launches directly into one of **8 verified Garden Ops entry maps** with **0-UAC** and no EA App required.
-   - **AI Bots toggle (`PrivatePlayGW1`)**: enabled by default (`Max · 24v24`; bot counts are baked into `PrivatePlayGW1.fbmod`). Once spawned into Garden Ops, press **`INSERT`** to open **PvZ GW Map Loader** and switch to **Team Vanquish**, **Suburbination**, or **Gardens & Graveyards** with full AI bots.
+   - **AI Bots toggle (`PrivatePlayGW1`)**: enabled by default (`On · 24v24 max`; bot counts are baked into `PrivatePlayGW1.fbmod`). Once spawned into Garden Ops, press **`INSERT`** to open **PvZ GW Map Loader** and switch to **Team Vanquish**, **Suburbination**, or **Gardens & Graveyards** with full AI bots.
 3. **GardenGate Private Server (`GardenGate_GW1.dll`)**
-   - **Listen Host — Host & Play**: starts an in-client Listen Server across **18 verified GW1 map & mode presets** (Garden Ops, Team Vanquish, Suburbination, Gardens & Graveyards) with configurable UDP port, **Max Players (`2–24`, `-Network.MaxClientCount`)**, and optional password. Recommended for working local GW1 hosting today.
+   - **Host & Play**: starts an in-client Listen Server across **18 verified GW1 map & mode presets** (Garden Ops, Team Vanquish, Suburbination, Gardens & Graveyards) with configurable UDP port, **Max Players (`2–24`, `-Network.MaxClientCount`)**, and optional password. Recommended for working local GW1 hosting today.
    - **Join GardenGate Server**: switch between **Local** (`127.0.0.1` + locked port for a local Docker/dedicated server) and **Direct IP** (LAN/remote host), with required Player Name validation, **Map Loader (`INSERT`)** enabled by default, and an **AI Bots** toggle.
 4. **Cypress Dedicated Server & Client (`Cypress_GW1.dll`)**
    - **Managed Cypress Dedicated Server**: start and stop a background `-server` process directly from LawnLauncher with live `Running · PID <pid> · UDP <port>` status, configurable **Max Players (`2–24`)**, `TeamDeathMatch0` layer casing, optional `-console` window, live stdout/stderr capture into `data/logs/cypress-server.log`, and automatic shutdown when LawnLauncher exits.
-   - **Join Cypress Server Client**: switch between **Local** (`127.0.0.1` locked to the active server port, with a one-click **Start Server & Join** action when stopped) and **Direct IP**, with required Player Name validation, **Map Loader (`INSERT`)** enabled by default, and an **AI Bots** toggle.
+   - **Join Cypress Server Client**: switch between **Local** (`127.0.0.1` locked to the active server port, with a one-click **Start & Join** action when stopped) and **Direct IP**, with required Player Name validation, **Map Loader (`INSERT`)** enabled by default, and an **AI Bots** toggle.
    - _Upstream Cypress GW1 note_: Upstream `Cypress_GW1.dll` (`v2.1.3` / `v2.0.2`) currently has incomplete GW1 server hooks (`fb_EnginePeer_init` signature mismatch & missing `socketManager` injection in `fb_Server_start`) that can cause `Disconnect: No Reply` on self-hosted GW1 servers. Use **GardenGate Listen Host** for working local GW1 hosting until upstream Cypress ships a GW1 server fix.
 
 ---
@@ -62,7 +62,7 @@ Every full portable release bundles **13 curated `.fbmod` mods** (verified v4/v5
 
 ### Default Mod Presets
 
-Both presets support one-click **Reset to Defaults** and **Auto-Sort** in the Mods tab. Existing databases from earlier 4-preset builds migrate automatically into **Official** and **Private** on startup.
+Both presets support one-click **Reset Defaults** and **Auto-Sort** in the Mods tab. Existing databases from earlier 4-preset builds migrate automatically into **Official** and **Private** on startup.
 
 | Preset | Launch Modes | Default Enabled Mods |
 | --- | --- | --- |
@@ -101,7 +101,7 @@ Both presets support one-click **Reset to Defaults** and **Auto-Sort** in the Mo
 
 - **Zero Installer & Zero Profile Pollution**: All state, SQLite database (`data/lawnlauncher.db`), logs, and WebView2 profile (`data/webview/`) live strictly inside `<AppRoot>\`. Nothing is written to `%APPDATA%` or `%LOCALAPPDATA%`, and running from `%ProgramFiles%` displays a portability warning.
 - **Stock Game File Protection**: `ModData\<Profile>\Data\` and `Patch\` are created as real directories; immutable `.cas`/`.sb` files are hardlinked without elevation, and only read-only leaf subdirectories are junctioned so patched catalogs (`layout.toc`, `cas.cat`, `initfs_Win32`) never overwrite stock EA game files.
-- **Warn-Only Guardrails & Automatic Recovery**: Conflicts and Official EA risks surface in a clear modal with **Resolve Automatically** and **Launch Anyway** options (pure static `.fbmod` overlaps stay informational and never block launch). Early crashes (`< 45s` or non-zero exit) offer one-click **Rollback to Last Known Good**.
+- **Warn-Only Guardrails & Automatic Recovery**: Conflicts and Official EA risks surface in a clear modal with **Resolve Automatically** and **Launch Anyway** options (pure static `.fbmod` overlaps stay informational and never block launch). Early crashes (`< 45s` or non-zero exit) offer one-click **Rollback LKG** to your Last Known Good snapshot.
 - **Taskbar Window Lifecycle**: Keeps a standard taskbar window with live game-session monitoring and clean `GAME_DATA_DIR` / proxy exit guards.
 - **Windows 11 Fluent 2 UI & Accessibility**: Native Mica backdrop, `Segoe UI Variable` typography (zero external webfonts), default **Lawn Green** accent with optional live **Windows System** accent sync, roving arrow-key navigation across tabs/radiogroups, and focus-managed dialogs.
 - **Hardened Updates & Private Diagnostics**: Release updates verify HTTPS download URLs and `SHA256SUMS.txt` while streaming directly to disk; exported diagnostics ZIPs redact Windows usernames and configured private server passwords.

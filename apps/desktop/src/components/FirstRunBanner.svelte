@@ -21,20 +21,17 @@
 </script>
 
 {#if launcher.coreFetchBanner.visible}
-  <section
-    aria-label="Core pack verification status"
-    class="surface-card mb-4 rounded-[4px] px-4 py-3"
-  >
+  <section aria-label="Core pack verification status" class="surface-card mb-5 px-4 py-3">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 text-[13px]">
         {#if launcher.coreFetchBanner.error}
-          <AlertTriangle size={16} class="shrink-0 text-[var(--status-warning)]" />
+          <AlertTriangle size={15} class="shrink-0 text-[var(--status-warning)]" />
           <div>
             <span class="font-medium text-[var(--fg-primary)]">Core pack verification paused</span>
             <span class="ml-2 text-[var(--fg-secondary)]">{launcher.coreFetchBanner.error}</span>
           </div>
         {:else}
-          <Download size={16} class="shrink-0 text-[var(--accent)]" />
+          <Download size={15} class="shrink-0 text-[var(--accent)]" />
           <div>
             <span class="font-medium text-[var(--fg-primary)]">
               Verifying core mods and runtime tools
@@ -53,9 +50,9 @@
         <button
           type="button"
           onclick={retryFetch}
-          class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] transition-colors hover:bg-[var(--hover-subtle)]"
+          class="fluent-btn px-3 py-1 text-[12px] font-medium"
         >
-          <RefreshCw size={13} />
+          <RefreshCw size={12} />
           Retry
         </button>
       {:else}
@@ -70,10 +67,10 @@
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progressPct}
-        class="mt-2.5 h-[3px] w-full overflow-hidden rounded-full bg-[var(--border-control)]"
+        class="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-[var(--border-control)]"
       >
         <div
-          class="h-full bg-[var(--accent)] transition-all duration-200"
+          class="h-full bg-[var(--accent)] transition-[width] duration-200"
           style="width: {Math.max(progressPct, 6)}%"
         ></div>
       </div>

@@ -63,7 +63,22 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $env:RELEASE_TAG $zipPath $sumsPath --clobber
           } else {
+            $ver = $env:RELEASE_TAG.TrimStart('v')
+            $notes = 'Portable Windows 10/11 release with bundled Frosty .NET 4.8 worker, native GW1 tool DLLs, and 13 curated Core Pack mods. Verify downloads against SHA256SUMS.txt.'
+            if (Test-Path CHANGELOG.md) {
+              $raw = Get-Content CHANGELOG.md -Raw
+              $pattern = "(?ms)^## \[$([regex]::Escape($ver))\][^\n]*\r?\n(.*?)(?=^## \[|\z)"
+              $match = [regex]::Match($raw, $pattern)
+              if ($match.Success) {
+                $section = $match.Groups[1].Value.Trim()
+                if ($section) {
+                  $notes = "$section`n`n---`nVerify downloads against ``SHA256SUMS.txt``."
+                }
+              }
+            }
+            $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+            Set-Content -LiteralPath $notesFile -Value $notes -Encoding utf8
             gh release create $env:RELEASE_TAG $zipPath $sumsPath `
               --title "LawnLauncher $env:RELEASE_TAG" `
-              --notes 'Portable Windows 10/11 release with bundled Frosty .NET 4.8 worker, native GW1 tool DLLs, and 13 curated Core Pack mods. Verify downloads against SHA256SUMS.txt.'
+              --notes-file $notesFile
           }

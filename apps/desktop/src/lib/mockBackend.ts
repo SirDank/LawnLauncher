@@ -393,8 +393,7 @@ const INITIAL_MODS: ModRecord[] = [
     installed: true,
     local_import: false,
     opt_in_mutator: false,
-    description:
-      "Adds Dark Bean Bomb, Dark Garlic Drone, and Heal Beam of Science to GW1 (8.1 MB).",
+    description: "Adds Dark Bean Bomb, Dark Garlic Drone, and Heal Beam of Science to GW1.",
     external_url: "https://gamebanana.com/mods/684131",
     guardrails: {
       warn_in_modes: ["official_ea"],
@@ -558,8 +557,7 @@ const INITIAL_MODS: ModRecord[] = [
     installed: true,
     local_import: false,
     opt_in_mutator: false,
-    description:
-      "Visual and lighting overhaul verified as native Frosty .fbmod v5 (177.6 MB; zero ReShade required, bundled via LFS).",
+    description: "Native Frosty visual and lighting overhaul with no ReShade required.",
     external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
     guardrails: {
       warn_in_modes: [],
@@ -585,7 +583,7 @@ const INITIAL_MODS: ModRecord[] = [
     installed: true,
     local_import: false,
     opt_in_mutator: false,
-    description: "Recreates GW2 Graveyard Ops inside GW1 (186.8 MB, bundled via LFS).",
+    description: "Recreates GW2 Graveyard Ops inside GW1.",
     external_url: "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
     guardrails: {
       warn_in_modes: ["official_ea"],
