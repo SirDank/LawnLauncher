@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a bug in LawnLauncher
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: LawnLauncher Version
+      placeholder: e.g. v1.0.0-win64-portable
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows Version
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Launch Mode
+      options:
+        - Official EA
+        - Offline AI (PrivatePlay)
+        - GardenGate
+        - Cypress
+        - Launcher UI / Mod Manager
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic Logs (redact personal paths/usernames if needed)
+      render: text

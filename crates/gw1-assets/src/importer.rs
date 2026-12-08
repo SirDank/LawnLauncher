@@ -1,0 +1,637 @@
+// LawnLauncher — Local Mod Importer, Automated Curated-Card Matching & Downloads Auto-Scanner
+// Copyright (C) 2026 SirDank and LawnLauncher contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::{AssetsError, Result};
+use gw1_core::db::StateStore;
+use gw1_core::models::{ModGuardrails, ModRecord};
+use gw1_core::paths::PortablePaths;
+use gw1_fbmod::{inspect_fbmod_file, FbmodMetadata};
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use walkdir::WalkDir;
+use zip::ZipArchive;
+
+/// Supports Heavy GW1 mods such as Graveyard Ops (905 MB) while guarding against zip bombs.
+const MAX_SINGLE_FBMOD_BYTES: u64 = 1536 * 1024 * 1024; // 1.5 GiB
+const MAX_TOTAL_ZIP_EXTRACT_BYTES: u64 = 3 * 1024 * 1024 * 1024; // 3 GiB
+
+#[derive(Debug, Clone)]
+pub struct InspectedExtractedMod {
+    pub staged_path: PathBuf,
+    pub original_filename: String,
+    pub metadata: FbmodMetadata,
+}
+
+/// Performs all disk-heavy archive extraction, `.fbmod` v4/v5 parsing, and SHA-256 hashing
+/// without touching SQLite so callers (e.g. async Tauri commands) can run this on a blocking
+/// thread before acquiring the `StateStore` lock.
+pub fn extract_and_inspect_mod_source(
+    paths: &PortablePaths,
+    source_path: &Path,
+) -> Result<Vec<InspectedExtractedMod>> {
+    if !source_path.is_file() {
+        return Err(AssetsError::Import(format!(
+            "file does not exist: {}",
+            source_path.display()
+        )));
+    }
+
+    fs::create_dir_all(&paths.mods_local_dir)?;
+
+    let ext = source_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    let (extracted_fbmods, cleanup_on_err): (Vec<PathBuf>, bool) = match ext.as_str() {
+        "fbmod" => {
+            // Validate .fbmod header BEFORE copying into mods/local so corrupt/non-GW1 files never linger.
+            let _ = inspect_fbmod_file(source_path)?;
+            let file_name = sanitize_filename(source_path)?;
+            let dest = paths.mods_local_dir.join(&file_name);
+            let copied = source_path != dest;
+            if copied {
+                fs::copy(source_path, &dest)?;
+            }
+            (vec![dest], copied)
+        }
+        "zip" => (
+            extract_fbmods_from_zip(source_path, &paths.mods_local_dir)?,
+            true,
+        ),
+        "rar" | "7z" => (
+            extract_fbmods_with_windows_tar(source_path, &paths.mods_local_dir)?,
+            true,
+        ),
+        other => {
+            return Err(AssetsError::Import(format!(
+                "unsupported mod extension '.{other}' (expected .fbmod, .zip, .rar, or .7z)"
+            )));
+        }
+    };
+
+    if extracted_fbmods.is_empty() {
+        return Err(AssetsError::Import(
+            "archive did not contain any .fbmod files".into(),
+        ));
+    }
+
+    let mut inspected: Vec<InspectedExtractedMod> = Vec::with_capacity(extracted_fbmods.len());
+    for (idx, fbmod_path) in extracted_fbmods.iter().enumerate() {
+        let meta = match inspect_fbmod_file(fbmod_path) {
+            Ok(m) => m,
+            Err(err) => {
+                if cleanup_on_err {
+                    for p in &extracted_fbmods[idx..] {
+                        let _ = fs::remove_file(p);
+                    }
+                    for prev in &inspected {
+                        let _ = fs::remove_file(&prev.staged_path);
+                    }
+                }
+                return Err(err.into());
+            }
+        };
+        let original_filename = fbmod_path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "mod.fbmod".into());
+        inspected.push(InspectedExtractedMod {
+            staged_path: fbmod_path.clone(),
+            original_filename,
+            metadata: meta,
+        });
+    }
+    Ok(inspected)
+}
+
+/// Commits extracted `.fbmod` files into SQLite, automatically matching curated catalog entries
+/// (by SHA-256, canonical filename, or normalized title/ID) so Heavy/External mods fill their
+/// curated card cleanly instead of creating duplicate `local-...` rows.
+pub fn commit_inspected_mods(
+    paths: &PortablePaths,
+    store: &StateStore,
+    inspected: Vec<InspectedExtractedMod>,
+) -> Result<Vec<ModRecord>> {
+    let existing_mods = store.list_mods()?;
+    let curated_mods: Vec<&ModRecord> = existing_mods.iter().filter(|m| !m.local_import).collect();
+    let mut imported = Vec::with_capacity(inspected.len());
+
+    for item in inspected {
+        if let Some(curated) = match_curated_mod(&item, &curated_mods) {
+            let canonical_dest = paths.root.join(&curated.source_relpath);
+            if let Some(parent) = canonical_dest.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            if item.staged_path != canonical_dest
+                && fs::rename(&item.staged_path, &canonical_dest).is_err()
+            {
+                fs::copy(&item.staged_path, &canonical_dest)?;
+                let _ = fs::remove_file(&item.staged_path);
+            }
+
+            let mut updated = (*curated).clone();
+            updated.installed = true;
+            updated.local_import = false;
+            updated.fbmod_version = Some(item.metadata.format_version);
+            updated.size_bytes = item.metadata.file_size_bytes;
+            updated.sha256 = item.metadata.sha256;
+            if !item.metadata.touched_assets.is_empty() {
+                updated.touched_assets = item.metadata.touched_assets;
+            }
+            store.upsert_mod(&updated)?;
+            imported.push(updated);
+            continue;
+        }
+
+        let stem = Path::new(&item.original_filename)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("local-mod");
+        let slug = stem
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>();
+        let mod_id = format!("local-{slug}-{}", &item.metadata.sha256[..8]);
+        let relpath = format!("mods/local/{}", item.original_filename);
+
+        let record = ModRecord {
+            id: mod_id,
+            name: if item.metadata.title.trim().is_empty() {
+                stem.to_string()
+            } else {
+                item.metadata.title
+            },
+            version: if item.metadata.version.trim().is_empty() {
+                "1.0".to_string()
+            } else {
+                item.metadata.version
+            },
+            tier: "local".into(),
+            category: if item.metadata.category.trim().is_empty() {
+                "local".into()
+            } else {
+                item.metadata.category.to_ascii_lowercase()
+            },
+            format: "fbmod".into(),
+            fbmod_version: Some(item.metadata.format_version),
+            source_relpath: relpath,
+            size_bytes: item.metadata.file_size_bytes,
+            sha256: item.metadata.sha256,
+            download_policy: "local".into(),
+            installed: true,
+            local_import: true,
+            opt_in_mutator: false,
+            description: item.metadata.description,
+            external_url: None,
+            guardrails: ModGuardrails::default(),
+            touched_assets: item.metadata.touched_assets,
+        };
+        store.upsert_mod(&record)?;
+        imported.push(record);
+    }
+
+    Ok(imported)
+}
+
+/// Imports a local `.fbmod`, `.zip`, `.rar`, or `.7z` mod archive, automatically matching curated
+/// catalog entries when possible or registering custom mods under `mods/local/`.
+pub fn import_local_mod(
+    paths: &PortablePaths,
+    store: &StateStore,
+    source_path: &Path,
+) -> Result<Vec<ModRecord>> {
+    let inspected = extract_and_inspect_mod_source(paths, source_path)?;
+    commit_inspected_mods(paths, store, inspected)
+}
+
+/// Locates the current user's default Downloads folder (`%USERPROFILE%\Downloads` on Windows,
+/// `$HOME/Downloads` on Unix).
+pub fn resolve_user_downloads_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    let downloads = PathBuf::from(home).join("Downloads");
+    downloads.is_dir().then_some(downloads)
+}
+
+/// Discovers candidate `.fbmod`/`.zip`/`.rar`/`.7z` files inside `downloads_dir` whose filename
+/// matches any uninstalled curated mod in `curated_mods` (avoiding unpacking unrelated archives).
+pub fn find_curated_download_candidates(
+    downloads_dir: &Path,
+    uninstalled_curated: &[ModRecord],
+) -> Vec<PathBuf> {
+    if uninstalled_curated.is_empty() || !downloads_dir.is_dir() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(downloads_dir) else {
+        return Vec::new();
+    };
+
+    let mut candidates = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "fbmod" | "zip" | "rar" | "7z") {
+            continue;
+        }
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if uninstalled_curated
+            .iter()
+            .any(|curated| filename_looks_like_curated(stem, curated))
+        {
+            candidates.push(path);
+        }
+    }
+    candidates.sort();
+    candidates
+}
+
+/// Scans `downloads_dir` (or the OS Downloads folder if `None`) for downloaded archives/files
+/// belonging to uninstalled curated mods, extracts & matches them automatically, and commits
+/// any curated matches directly into their canonical catalog cards.
+pub fn scan_downloads_for_curated_mods(
+    paths: &PortablePaths,
+    store: &StateStore,
+    custom_dir: Option<&Path>,
+) -> Result<Vec<ModRecord>> {
+    let downloads_dir = match custom_dir {
+        Some(dir) => dir.to_path_buf(),
+        None => match resolve_user_downloads_dir() {
+            Some(dir) => dir,
+            None => return Ok(Vec::new()),
+        },
+    };
+
+    let uninstalled: Vec<ModRecord> = store
+        .list_mods()?
+        .into_iter()
+        .filter(|m| !m.local_import && !m.installed)
+        .collect();
+
+    let candidates = find_curated_download_candidates(&downloads_dir, &uninstalled);
+    let mut matched_records = Vec::new();
+
+    for candidate in candidates {
+        let Ok(inspected) = extract_and_inspect_mod_source(paths, &candidate) else {
+            continue;
+        };
+        let curated_only: Vec<InspectedExtractedMod> = inspected
+            .into_iter()
+            .filter(|item| {
+                let curated_refs: Vec<&ModRecord> = uninstalled.iter().collect();
+                let is_match = match_curated_mod(item, &curated_refs).is_some();
+                if !is_match {
+                    let _ = fs::remove_file(&item.staged_path);
+                }
+                is_match
+            })
+            .collect();
+        if curated_only.is_empty() {
+            continue;
+        }
+        if let Ok(committed) = commit_inspected_mods(paths, store, curated_only) {
+            matched_records.extend(committed);
+        }
+    }
+
+    Ok(matched_records)
+}
+
+fn normalize_key(input: &str) -> String {
+    input
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn strip_version_suffix(key: &str) -> &str {
+    // Strip trailing version tokens like "v10f", "v11", "v3" when comparing base mod slugs
+    if let Some(pos) = key.rfind('v') {
+        let tail = &key[pos + 1..];
+        if !tail.is_empty() && tail.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            return &key[..pos];
+        }
+    }
+    key
+}
+
+fn filename_looks_like_curated(candidate_stem: &str, curated: &ModRecord) -> bool {
+    let cand_key = normalize_key(candidate_stem);
+    if cand_key.len() < 4 {
+        return false;
+    }
+    let cand_base = strip_version_suffix(&cand_key);
+
+    let target_stem = Path::new(&curated.source_relpath)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let keys = [
+        normalize_key(target_stem),
+        normalize_key(&curated.name),
+        normalize_key(&curated.id),
+    ];
+
+    keys.iter().any(|k| {
+        if k.len() < 4 {
+            return false;
+        }
+        let k_base = strip_version_suffix(k);
+        cand_key == *k
+            || (k_base.len() >= 5 && (cand_key.contains(k_base) || k_base.contains(cand_base)))
+            || (cand_base.len() >= 6 && k.contains(cand_base))
+    })
+}
+
+fn match_curated_mod<'a>(
+    item: &InspectedExtractedMod,
+    curated_mods: &[&'a ModRecord],
+) -> Option<&'a ModRecord> {
+    // 1. Exact cryptographic SHA-256 match
+    if let Some(m) = curated_mods.iter().copied().find(|c| {
+        c.sha256.len() == 64
+            && c.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+            && c.sha256.eq_ignore_ascii_case(&item.metadata.sha256)
+    }) {
+        return Some(m);
+    }
+
+    // 2. Exact normalized filename stem match against canonical install_relpath
+    let item_stem = Path::new(&item.original_filename)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let item_stem_key = normalize_key(item_stem);
+    if let Some(m) = curated_mods.iter().copied().find(|c| {
+        let rel_stem = Path::new(&c.source_relpath)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        !item_stem_key.is_empty() && normalize_key(rel_stem) == item_stem_key
+    }) {
+        return Some(m);
+    }
+
+    // 3. Normalized title or base-slug match (e.g. "FreshBloom" or "GW1 Faster Loading Times")
+    let title_key = normalize_key(&item.metadata.title);
+    curated_mods.iter().copied().find(|c| {
+        filename_looks_like_curated(item_stem, c)
+            || (!title_key.is_empty() && filename_looks_like_curated(&item.metadata.title, c))
+    })
+}
+
+fn sanitize_filename(path: &Path) -> Result<String> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| AssetsError::Import("invalid filename".into()))?;
+    if name.contains("..") || name.contains('/') || name.contains('\\') {
+        return Err(AssetsError::Import("unsafe filename".into()));
+    }
+    Ok(name.to_string())
+}
+
+fn extract_fbmods_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathBuf>> {
+    use std::io::Read;
+
+    fs::create_dir_all(dest_dir)?;
+    let file = File::open(zip_path)?;
+    let mut archive = ZipArchive::new(file)?;
+    archive.validate_header_consistency()?;
+    let mut out_files = Vec::new();
+    let mut total_written: u64 = 0;
+
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = entry.enclosed_name() else {
+            continue;
+        };
+        if enclosed
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|e| e.eq_ignore_ascii_case("fbmod"))
+            .unwrap_or(false)
+        {
+            let file_name = sanitize_filename(&enclosed)?;
+            let out_path = dest_dir.join(&file_name);
+            let mut out_file = File::create(&out_path)?;
+            let mut limited = entry.take(MAX_SINGLE_FBMOD_BYTES + 1);
+            let written = io::copy(&mut limited, &mut out_file)?;
+            if written > MAX_SINGLE_FBMOD_BYTES {
+                let _ = fs::remove_file(&out_path);
+                return Err(AssetsError::Import(format!(
+                    "{file_name} exceeds the 1.5 GB single-file import limit"
+                )));
+            }
+            total_written = total_written.saturating_add(written);
+            if total_written > MAX_TOTAL_ZIP_EXTRACT_BYTES {
+                let _ = fs::remove_file(&out_path);
+                return Err(AssetsError::Import(
+                    "archive exceeds the 3 GB total extraction limit".into(),
+                ));
+            }
+            out_files.push(out_path);
+        }
+    }
+
+    Ok(out_files)
+}
+
+/// Best-effort Windows 11/10 built-in `tar.exe` (libarchive) extraction fallback for local `.rar`/`.7z` files.
+fn extract_fbmods_with_windows_tar(archive_path: &Path, dest_dir: &Path) -> Result<Vec<PathBuf>> {
+    fs::create_dir_all(dest_dir)?;
+    let tmp_extract = tempfile::tempdir_in(dest_dir)?;
+
+    let mut cmd = Command::new("tar.exe");
+    cmd.arg("-xf")
+        .arg(archive_path)
+        .arg("-C")
+        .arg(tmp_extract.path());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let status = cmd.status().map_err(|e| {
+        AssetsError::Import(format!(
+            "tar.exe unavailable for .rar/.7z extraction ({e}); extract manually and import the .fbmod file"
+        ))
+    })?;
+
+    if !status.success() {
+        return Err(AssetsError::Import(
+            "Windows tar.exe could not extract this .rar/.7z archive; unpack manually and import the .fbmod file.".into(),
+        ));
+    }
+
+    let mut out_files = Vec::new();
+    for entry in WalkDir::new(tmp_extract.path())
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if entry.file_type().is_file()
+            && entry
+                .path()
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|e| e.eq_ignore_ascii_case("fbmod"))
+                .unwrap_or(false)
+        {
+            let fname = sanitize_filename(entry.path())?;
+            let dest = dest_dir.join(fname);
+            fs::copy(entry.path(), &dest)?;
+            out_files.push(dest);
+        }
+    }
+    Ok(out_files)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gw1_fbmod::parser::{build_synthetic_fbmod, GW1_GAME_PROFILE};
+    use std::io::Write;
+    use tempfile::tempdir;
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
+
+    fn seed_curated_heavy_mod(store: &StateStore) {
+        store
+            .upsert_mod(&ModRecord {
+                id: "fresh-bloom".into(),
+                name: "Fresh-Bloom Remastered".into(),
+                version: "1.0.4".into(),
+                tier: "heavy".into(),
+                category: "visuals".into(),
+                format: "fbmod".into(),
+                fbmod_version: Some(5),
+                source_relpath: "mods/heavy/FreshBloom.fbmod".into(),
+                size_bytes: 186_272_419,
+                sha256: "pending_staging".into(),
+                download_policy: "external_nexus".into(),
+                installed: false,
+                local_import: false,
+                opt_in_mutator: false,
+                description: "Lighting overhaul".into(),
+                external_url: Some(
+                    "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13".into(),
+                ),
+                guardrails: ModGuardrails::default(),
+                touched_assets: vec![],
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn imports_local_fbmod_and_indexes_metadata() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("portable"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+
+        let src_fbmod = dir.path().join("MyTestMod.fbmod");
+        let bytes = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "My Local Test Mod",
+            "Tester",
+            "Visuals",
+            "1.2",
+            "Local fixture",
+            Some(""),
+            &["levels/test/sky.ebx"],
+        );
+        fs::write(&src_fbmod, bytes).unwrap();
+
+        let imported = import_local_mod(&paths, &store, &src_fbmod).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert!(imported[0].local_import);
+        assert_eq!(imported[0].name, "My Local Test Mod");
+        assert_eq!(imported[0].fbmod_version, Some(5));
+        assert!(paths.mods_local_dir.join("MyTestMod.fbmod").is_file());
+    }
+
+    #[test]
+    fn auto_matches_imported_archive_directly_into_curated_heavy_card() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("portable"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+        seed_curated_heavy_mod(&store);
+
+        let downloads = dir.path().join("Downloads");
+        fs::create_dir_all(&downloads).unwrap();
+
+        // Simulate a Nexus Mods ZIP download for Fresh-Bloom Remastered + an unrelated ZIP
+        let nexus_zip = downloads.join("Fresh-Bloom-Remastered-13-1-0-4.zip");
+        let fbmod_bytes = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "Fresh-Bloom Remastered",
+            "Author",
+            "Visuals",
+            "1.0.4",
+            "Lighting overhaul",
+            Some(""),
+            &["levels/lighting/global_env.ebx"],
+        );
+        {
+            let mut z = ZipWriter::new(File::create(&nexus_zip).unwrap());
+            z.start_file("FreshBloom.fbmod", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(&fbmod_bytes).unwrap();
+            z.finish().unwrap();
+        }
+        fs::write(
+            downloads.join("unrelated-vacation-photos.zip"),
+            b"not-a-mod",
+        )
+        .unwrap();
+
+        let matched = scan_downloads_for_curated_mods(&paths, &store, Some(&downloads)).unwrap();
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].id, "fresh-bloom");
+        assert!(!matched[0].local_import);
+        assert!(matched[0].installed);
+        assert!(paths.root.join("mods/heavy/FreshBloom.fbmod").is_file());
+        // Should NOT leave a duplicate local row in SQLite
+        let all_mods = store.list_mods().unwrap();
+        assert_eq!(all_mods.len(), 1);
+        assert!(all_mods[0].installed);
+    }
+
+    #[test]
+    fn corrupt_fbmod_import_leaves_no_orphan_in_mods_local() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("portable"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+
+        let corrupt = dir.path().join("corrupt_mod.fbmod");
+        fs::write(&corrupt, b"NOT_A_VALID_FROSTY_MOD").unwrap();
+
+        assert!(import_local_mod(&paths, &store, &corrupt).is_err());
+        assert!(
+            !paths.mods_local_dir.join("corrupt_mod.fbmod").exists(),
+            "corrupt .fbmod must not be left orphaned in mods/local"
+        );
+    }
+}

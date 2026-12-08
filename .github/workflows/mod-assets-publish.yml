@@ -1,0 +1,55 @@
+name: Publish Mod Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      staged_dir:
+        description: "Local runner directory containing verified unpacked .fbmod and tool .dll assets"
+        required: true
+        default: "staged-mod-assets"
+      dry_run:
+        description: "Validate sizes (< 2,000,000,000 bytes) and generate manifest without uploading"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  validate-and-publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - name: Validate Asset Sizes (< 2,000,000,000 bytes) & Generate Manifest Checksums
+        env:
+          STAGED_DIR: ${{ inputs.staged_dir }}
+        shell: pwsh
+        run: |
+          if (-not (Test-Path -LiteralPath $env:STAGED_DIR)) {
+            Write-Host "Staged dir '$env:STAGED_DIR' not present; validating existing mods-manifest.json schema."
+            cargo xtask gen-manifest --check-only
+            exit 0
+          }
+          Get-ChildItem -LiteralPath $env:STAGED_DIR -File | ForEach-Object {
+            if ($_.Length -ge 2000000000) {
+              throw "Asset $($_.Name) exceeds 2,000,000,000-byte GitHub Release safety cap ($($_.Length) bytes)."
+            }
+          }
+          cargo xtask gen-manifest --staged-dir $env:STAGED_DIR
+      - name: Upload Assets to Standing mod-assets Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STAGED_DIR: ${{ inputs.staged_dir }}
+        shell: pwsh
+        run: |
+          if (-not (gh release view mod-assets 2>$null)) {
+            gh release create mod-assets --title "LawnLauncher Curated Mod Assets" --notes "Standing asset storage for LawnLauncher mods-manifest.json."
+          }
+          Get-ChildItem -LiteralPath $env:STAGED_DIR -File | ForEach-Object {
+            gh release upload mod-assets $_.FullName --clobber
+          }

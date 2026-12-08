@@ -1,0 +1,355 @@
+// LawnLauncher — Live Health Checks, Diagnostics ZIP Exporter & Panic Vanilla Reset
+// Copyright (C) 2026 SirDank and LawnLauncher contributors
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::discovery::discover_gw1_installation;
+use crate::session_guard::{
+    read_hkcu_game_data_dir, restore_hkcu_game_data_dir, unstage_proxy_from_game_dir,
+};
+use crate::Result;
+use gw1_core::config::AppConfig;
+use gw1_core::models::PROXY_STATUS_FILENAME;
+use gw1_core::paths::PortablePaths;
+use gw1_frosty_bridge::{remove_junction_safe, verify_junction_capability};
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    Ok,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthCheckItem {
+    pub id: String,
+    pub label: String,
+    pub status: CheckStatus,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiagnosticsSnapshot {
+    pub checks: Vec<HealthCheckItem>,
+    pub portable_root: String,
+    pub webview2_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PanicResetReport {
+    pub removed_proxy_files: Vec<String>,
+    pub removed_moddata: bool,
+    pub cleared_game_data_dir: bool,
+    pub summary: String,
+}
+
+pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> DiagnosticsSnapshot {
+    let mut checks = Vec::new();
+
+    // 1. Portable folder safety (%ProgramFiles% warning)
+    let in_prog_files = paths.is_in_protected_program_files();
+    checks.push(HealthCheckItem {
+        id: "portable_root".into(),
+        label: "Portable Root Isolation".into(),
+        status: if in_prog_files {
+            CheckStatus::Error
+        } else if paths.is_writable() {
+            CheckStatus::Ok
+        } else {
+            CheckStatus::Warning
+        },
+        detail: if in_prog_files {
+            format!(
+                "Warning: {} is inside a UAC-protected system folder. Move LawnLauncher to a user-writable folder such as C:\\Games\\LawnLauncher\\.",
+                paths.root.display()
+            )
+        } else {
+            format!(
+                "Writable portable root at {} (WebView2 pinned to data\\webview\\).",
+                paths.root.display()
+            )
+        },
+    });
+
+    // 2. GW1 installation discovery
+    let discovery = discover_gw1_installation(config.gw1_install_dir.as_deref());
+    checks.push(HealthCheckItem {
+        id: "gw1_install".into(),
+        label: "GW1 Executable (PVZ.Main_Win64_Retail.exe)".into(),
+        status: if discovery.exe_valid {
+            CheckStatus::Ok
+        } else {
+            CheckStatus::Error
+        },
+        detail: match discovery.detected_path {
+            Some(ref p) => format!("{p} ({})", discovery.source),
+            None => "Not found — select your EA App / Origin GW1 folder in Settings.".into(),
+        },
+    });
+
+    // 3. x64 VC++ Redistributable check
+    checks.push(HealthCheckItem {
+        id: "vcpp_x64".into(),
+        label: "Visual C++ x64 Redistributable".into(),
+        status: if discovery.vcpp_x64_ok {
+            CheckStatus::Ok
+        } else {
+            CheckStatus::Error
+        },
+        detail: if discovery.vcpp_x64_ok {
+            "vcruntime140.dll and msvcp140.dll present in System32.".into()
+        } else {
+            format!(
+                "Missing {} — install Microsoft VC++ 2015-2022 x64 Redistributable to prevent server DLL crashes.",
+                discovery.missing_vcpp_dlls.join(", ")
+            )
+        },
+    });
+
+    // 4. WebView2 Runtime mode
+    let webview2_mode = if paths.has_fixed_webview2_runtime() {
+        "Sibling Fixed-Version (runtime/webview2/)".to_string()
+    } else {
+        "Evergreen WebView2 (data/webview/ isolated)".to_string()
+    };
+    checks.push(HealthCheckItem {
+        id: "webview2".into(),
+        label: "WebView2 Runtime & Isolation".into(),
+        status: CheckStatus::Ok,
+        detail: webview2_mode.clone(),
+    });
+
+    // 5. Unprivileged NTFS Directory Junction test
+    let junc_ok = verify_junction_capability(&paths.data_dir).unwrap_or(false);
+    checks.push(HealthCheckItem {
+        id: "ntfs_junction".into(),
+        label: "Unprivileged NTFS Directory Junctions".into(),
+        status: if junc_ok {
+            CheckStatus::Ok
+        } else {
+            CheckStatus::Warning
+        },
+        detail: if junc_ok {
+            "Verified unprivileged NTFS junction create/delete (0-UAC ModData mirroring ready)."
+                .into()
+        } else {
+            "Junction probe failed — verify filesystem is NTFS and user-writable.".into()
+        },
+    });
+
+    // 6. Lingering global GAME_DATA_DIR check
+    let lingering_gd = read_hkcu_game_data_dir();
+    checks.push(HealthCheckItem {
+        id: "game_data_dir".into(),
+        label: "Global GAME_DATA_DIR Hygiene".into(),
+        status: if lingering_gd.is_some() {
+            CheckStatus::Warning
+        } else {
+            CheckStatus::Ok
+        },
+        detail: match lingering_gd {
+            Some(v) => format!(
+                "Detected lingering GAME_DATA_DIR={v}. Use Panic Vanilla Reset if no EA game is running."
+            ),
+            None => "Clean — no lingering HKCU GAME_DATA_DIR pollution detected.".into(),
+        },
+    });
+
+    // 7. dinput8.dll staging state in <GameDir>
+    if let Some(ref gd) = discovery.detected_path {
+        let proxy_staged = Path::new(gd).join("dinput8.dll").is_file();
+        checks.push(HealthCheckItem {
+            id: "dinput8_state".into(),
+            label: "dinput8.dll Proxy Staging State".into(),
+            status: if proxy_staged {
+                CheckStatus::Warning
+            } else {
+                CheckStatus::Ok
+            },
+            detail: if proxy_staged {
+                "dinput8.dll is currently present in <GameDir> (automatically unstaged before Official EA launches).".into()
+            } else {
+                "Clean — <GameDir> has no staged proxy DLL.".into()
+            },
+        });
+    }
+
+    // 8. Frosty worker & bundled GW1 SDK health
+    let worker_exe = paths.tools_dir.join("gw1-frosty-worker.exe");
+    let required_sdk_files = [
+        "FrostyCore.dll",
+        "FrostySdk.dll",
+        "FrostyModSupport.dll",
+        "Profiles/PVZ1SDK.dll",
+    ];
+    let missing_sdk: Vec<&str> = required_sdk_files
+        .iter()
+        .copied()
+        .filter(|rel| !paths.tools_dir.join(rel).is_file())
+        .collect();
+    let (frosty_status, frosty_detail) = if worker_exe.is_file() && missing_sdk.is_empty() {
+        (
+            CheckStatus::Ok,
+            format!(
+                "Worker and bundled GW1 Frosty SDK ready in {}",
+                paths.tools_dir.display()
+            ),
+        )
+    } else if !worker_exe.is_file() {
+        (
+            CheckStatus::Warning,
+            "tools/gw1-frosty-worker.exe not staged yet (build via cargo xtask build-sidecars)."
+                .into(),
+        )
+    } else {
+        (
+            CheckStatus::Warning,
+            format!(
+                "gw1-frosty-worker.exe present, but missing bundled Frosty SDK file(s): {}",
+                missing_sdk.join(", ")
+            ),
+        )
+    };
+    checks.push(HealthCheckItem {
+        id: "frosty_worker".into(),
+        label: "Frosty Worker & GW1 SDK (.NET 4.8)".into(),
+        status: frosty_status,
+        detail: frosty_detail,
+    });
+
+    // 9. Last proxy DLL session status (`data/logs/proxy_status.json`)
+    let proxy_status_path = paths.logs_dir.join(PROXY_STATUS_FILENAME);
+    if let Ok(raw) = fs::read_to_string(&proxy_status_path) {
+        if let Ok(report) = serde_json::from_str::<gw1_core::models::ProxyStatusReport>(&raw) {
+            if !report.ok && !report.failures.is_empty() {
+                let summary = report
+                    .failures
+                    .iter()
+                    .map(|f| format!("{} ({})", f.id, f.reason))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                checks.push(HealthCheckItem {
+                    id: "proxy_dll_status".into(),
+                    label: "Last Proxy DLL Load Status".into(),
+                    status: CheckStatus::Warning,
+                    detail: format!(
+                        "Session {} reported required DLL failure(s): {summary}",
+                        report.session_id
+                    ),
+                });
+            }
+        }
+    }
+
+    DiagnosticsSnapshot {
+        checks,
+        portable_root: paths.root.to_string_lossy().into_owned(),
+        webview2_mode,
+    }
+}
+
+pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) -> String {
+    let safe_name = match log_name {
+        "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log" | "cypress-server.log" => {
+            log_name
+        }
+        _ => "lawnlauncher.log",
+    };
+    let path = paths.logs_dir.join(safe_name);
+    match fs::read_to_string(&path) {
+        Ok(contents) => {
+            let lines: Vec<&str> = contents.lines().collect();
+            let start = lines.len().saturating_sub(max_lines);
+            lines[start..].join("\n")
+        }
+        Err(_) => format!("No entries recorded yet in {safe_name}."),
+    }
+}
+
+pub fn export_diagnostics_zip(
+    paths: &PortablePaths,
+    config: &AppConfig,
+    output_zip: &Path,
+) -> Result<PathBuf> {
+    if let Some(parent) = output_zip.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = File::create(output_zip)?;
+    let mut zip = ZipWriter::new(file);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+
+    let snapshot = run_diagnostics_checks(paths, config);
+    let summary_json = redact_username(&serde_json::to_string_pretty(&snapshot)?);
+    zip.start_file("diagnostics-summary.json", options)?;
+    zip.write_all(summary_json.as_bytes())?;
+
+    for log_name in [
+        "lawnlauncher.log",
+        "frosty-worker.log",
+        "dinput8-proxy.log",
+        "cypress-server.log",
+        PROXY_STATUS_FILENAME,
+    ] {
+        let log_path = paths.logs_dir.join(log_name);
+        if log_path.is_file() {
+            let content = fs::read_to_string(&log_path).unwrap_or_default();
+            let redacted = redact_username(&content);
+            zip.start_file(format!("logs/{log_name}"), options)?;
+            zip.write_all(redacted.as_bytes())?;
+        }
+    }
+
+    zip.finish()?;
+    Ok(output_zip.to_path_buf())
+}
+
+/// One-click Panic Vanilla Reset:
+/// 1. Unstages `dinput8.dll` and `launch_manifest.json` from `<GameDir>`.
+/// 2. Removes `<GameDir>\ModData\`.
+/// 3. Clears `HKCU\Environment\GAME_DATA_DIR` and removes any stale `session_guard.json`.
+pub fn panic_vanilla_reset(
+    paths: &PortablePaths,
+    game_dir: Option<&Path>,
+) -> Result<PanicResetReport> {
+    let mut removed_proxy_files = Vec::new();
+    let mut removed_moddata = false;
+
+    if let Some(gd) = game_dir {
+        if gd.is_dir() {
+            removed_proxy_files = unstage_proxy_from_game_dir(gd)?;
+            let moddata = gd.join("ModData");
+            if moddata.is_dir() {
+                remove_junction_safe(&moddata)
+                    .map_err(|e| crate::LauncherError::Process(e.to_string()))?;
+                removed_moddata = true;
+            }
+        }
+    }
+
+    restore_hkcu_game_data_dir(None);
+    if paths.session_guard_path.is_file() {
+        let _ = fs::remove_file(&paths.session_guard_path);
+    }
+
+    Ok(PanicResetReport {
+        removed_proxy_files,
+        removed_moddata,
+        cleared_game_data_dir: true,
+        summary: "Panic Vanilla Reset complete — GW1 directory and GAME_DATA_DIR restored to 100% stock state.".into(),
+    })
+}
+
+fn redact_username(input: &str) -> String {
+    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
+        if !user.is_empty() {
+            return input.replace(&user, "<redacted>");
+        }
+    }
+    input.to_string()
+}

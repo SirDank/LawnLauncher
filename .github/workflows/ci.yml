@@ -1,0 +1,145 @@
+name: CI (Windows)
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+
+permissions:
+  contents: write
+
+jobs:
+  ci:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+      - name: Grant Workspace Access for Unelevated WebView2 Smoke Test
+        shell: pwsh
+        run: |
+          icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" /Q
+          $npmCache = Join-Path $env:LOCALAPPDATA 'npm-cache'
+          New-Item -ItemType Directory -Force -Path $npmCache | Out-Null
+          icacls $npmCache /grant "Everyone:(OI)(CI)F" /Q
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest, cargo-deny
+      - name: Lint GitHub Workflows (actionlint)
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $dir = Join-Path $env:RUNNER_TEMP 'actionlint'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir 'actionlint.zip'
+          Invoke-WebRequest 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip' -OutFile $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          & (Join-Path $dir 'actionlint.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+      - name: Install Frontend Dependencies
+        run: npm ci
+      - name: Auto-format Rust & Frontend on main push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          cargo fmt --all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run format
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git add -u -- '*.rs' 'apps/desktop/src' 'apps/desktop/tests' 'apps/desktop/eslint.config.js'
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'style: auto-format Rust and frontend [skip ci]'
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            git push
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Run Unified Quality Gates
+        run: cargo xtask ci
+      - name: Cache tauri-driver
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/tauri-driver.exe
+          key: ${{ runner.os }}-tauri-driver-v1
+      - name: Install WebView2 Driver, tauri-driver & gsudo
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $getWv2Version = {
+            @(
+              "HKLM:\SOFTWARE\WOW6432Node\$client",
+              "HKLM:\SOFTWARE\$client",
+              "HKCU:\SOFTWARE\WOW6432Node\$client",
+              "HKCU:\SOFTWARE\$client"
+            ) | ForEach-Object { (Get-ItemProperty -Path $_ -ErrorAction SilentlyContinue).pv } |
+              Where-Object { $_ } |
+              Select-Object -First 1
+          }
+          $version = & $getWv2Version
+          if (-not $version) {
+            $setup = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $setup
+            Start-Process -FilePath $setup -ArgumentList '/silent', '/install' -Wait
+            $version = & $getWv2Version
+          }
+          if (-not $version) { throw 'No WebView2 runtime found in registry' }
+          $driverDir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
+          New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$driverDir\edgedriver.zip"
+          Expand-Archive "$driverDir\edgedriver.zip" -DestinationPath $driverDir -Force
+          Write-Host "WebView2 $version; $(& "$driverDir\msedgedriver.exe" --version)"
+          $driverDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          if (-not (Test-Path "$HOME\.cargo\bin\tauri-driver.exe")) {
+            cargo install tauri-driver --locked
+          }
+          if (-not (Get-Command gsudo.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+            winget install gerardog.gsudo --accept-source-agreements --accept-package-agreements
+          }
+      - name: Package Portable Smoke Build (--no-bundle)
+        run: cargo xtask package-portable --tag smoke
+      - name: Run Unelevated Portable Isolation Smoke Test
+        shell: pwsh
+        run: |
+          $gsudo = (Get-Command gsudo.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+          if (-not $gsudo -or -not (Test-Path -LiteralPath $gsudo -PathType Leaf)) {
+            $gsudo = @(
+              "$env:ProgramFiles\gsudo\Current\gsudo.exe",
+              "$env:ProgramFiles\gsudo\gsudo.exe",
+              "$env:LOCALAPPDATA\Microsoft\WinGet\Links\gsudo.exe"
+            ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          }
+          if (-not $gsudo) {
+            $gsudo = Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages" -Filter "gsudo.exe" -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $gsudo) { throw 'gsudo executable not found after installation' }
+          # WebView2 ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS when elevated (runneradmin / wry#1782);
+          # running WDIO at Medium integrity lets tauri-driver + msedgedriver attach cleanly.
+          & $gsudo --integrity Medium "$PWD\target\debug\xtask.exe" verify-portable-isolation --skip-package
+      - name: Stage Clean Unpacked CI Artifact (Single ZIP on Download)
+        shell: pwsh
+        run: |
+          $ciDir = 'dist\ci-artifact'
+          if (Test-Path $ciDir) { Remove-Item -Recurse -Force $ciDir }
+          Expand-Archive -LiteralPath 'dist\lawnlauncher-smoke-win64-portable.zip' -DestinationPath $ciDir -Force
+      - name: Upload Portable CI Build Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: lawnlauncher-ci-win64-portable-${{ github.run_number }}
+          path: dist/ci-artifact
+          retention-days: 14

@@ -1,0 +1,59 @@
+# cargo-deny configuration for LawnLauncher (GPL-3.0-only)
+
+[graph]
+targets = [
+  { triple = "x86_64-pc-windows-msvc" },
+]
+
+[advisories]
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "BSL-1.0",
+  "Unicode-3.0",
+  "CC0-1.0",
+  "MPL-2.0",
+  "GPL-3.0-only",
+  "CDLA-Permissive-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+skip = [
+  { crate = "base64@0.22.1", reason = "Transitive split in Cargo.lock" },
+  { crate = "block-buffer@0.10.4", reason = "Legacy digest 0.10 chain" },
+  { crate = "cpufeatures@0.2.17", reason = "Legacy sha2 0.10 chain" },
+  { crate = "crypto-common@0.1.7", reason = "Legacy digest 0.10 chain" },
+  { crate = "digest@0.10.7", reason = "sha2 0.10 vs zip/sha2 0.11" },
+  { crate = "getrandom@0.2.17", reason = "ring transitive dep" },
+  { crate = "getrandom@0.3.4", reason = "tempfile/uuid transitive split" },
+  { crate = "hashbrown@0.12.3", reason = "indexmap 1.9 transitive dep" },
+  { crate = "indexmap@1.9.3", reason = "Transitive split in Cargo.lock" },
+  { crate = "miniz_oxide@0.8.9", reason = "Transitive split in Cargo.lock" },
+  { crate = "serde_spanned@0.6.9", reason = "toml 0.8 vs tauri-build toml 1.x" },
+  { crate = "sha2@0.10.9", reason = "gw1-core sha2 0.10 vs zip sha2 0.11" },
+  { crate = "syn@2.0.119", reason = "Proc-macro transitive split vs syn 3.x" },
+  { crate = "toml@0.8.23", reason = "gw1-core toml 0.8 vs tauri-build toml 1.x" },
+  { crate = "toml_datetime@0.6.11", reason = "toml 0.8 vs tauri-build toml 1.x" },
+  { crate = "windows-link@0.2.1", reason = "windows-sys 0.61 vs 0.101" },
+  { crate = "windows-sys@0.59.0", reason = "wry/webview2 transitive split" },
+  { crate = "windows-sys@0.61.2", reason = "junction/tokio transitive split" },
+  { crate = "winnow@0.7.15", reason = "toml_edit 0.22 vs tauri-build toml 1.x" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

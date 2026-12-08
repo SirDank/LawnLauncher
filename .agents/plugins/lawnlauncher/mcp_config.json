@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "rust-analyzer": {
+      "command": "rust-analyzer-mcp",
+      "args": []
+    },
+    "tauri": {
+      "command": "cmd",
+      "args": ["/c", "npx", "-y", "@hypothesi/tauri-mcp-server"]
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "microsoft-learn": {
+      "url": "https://learn.microsoft.com/api/mcp"
+    }
+  }
+}

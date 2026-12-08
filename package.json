@@ -1,0 +1,20 @@
+{
+  "name": "lawnlauncher-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "license": "GPL-3.0-only",
+  "workspaces": [
+    "apps/desktop"
+  ],
+  "allowScripts": {
+    "esbuild": true
+  },
+  "scripts": {
+    "dev": "npm --workspace=apps/desktop run dev",
+    "build": "npm --workspace=apps/desktop run build",
+    "lint": "npm --workspace=apps/desktop run lint",
+    "format": "npm --workspace=apps/desktop run format",
+    "format:check": "npm --workspace=apps/desktop run format:check",
+    "test": "npm --workspace=apps/desktop run test"
+  }
+}

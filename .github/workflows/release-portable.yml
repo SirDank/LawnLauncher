@@ -1,0 +1,69 @@
+name: Portable Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package-portable:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+      - name: Install Frontend Dependencies
+        run: npm ci
+      - name: Build Portable App, Rust dinput8 Proxy & .NET 4.8 Frosty Worker
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: cargo xtask package-portable --tag $env:RELEASE_TAG
+      - name: Enforce Zero Installers & Verify Unsigned SHA256SUMS
+        shell: pwsh
+        run: |
+          if (Get-ChildItem dist -Include *.msi,*-setup.exe -Recurse) {
+            throw "Forbidden installer artifact detected in dist/!"
+          }
+          if (-not (Test-Path dist\SHA256SUMS.txt)) {
+            Get-FileHash dist\*.zip -Algorithm SHA256 |
+              ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+              Out-File -FilePath dist\SHA256SUMS.txt -Encoding ascii
+          }
+      # NOTE: When SignPath signs lawnlauncher.exe / dinput8.dll / gw1-frosty-worker.exe inside
+      # the portable archive, the post-signing release job MUST regenerate SHA256SUMS.txt over
+      # the final signed ZIP so updater SHA-256 verification matches the published download.
+      - name: Upload Unsigned Release Artifact (SignPath Handoff)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lawnlauncher-unsigned-${{ github.ref_name }}
+          path: |
+            dist/lawnlauncher-${{ github.ref_name }}-win64-portable.zip
+            dist/SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: pwsh
+        run: |
+          $zipPath = "dist/lawnlauncher-$env:RELEASE_TAG-win64-portable.zip"
+          $sumsPath = "dist/SHA256SUMS.txt"
+          gh release view $env:RELEASE_TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:RELEASE_TAG $zipPath $sumsPath --clobber
+          } else {
+            gh release create $env:RELEASE_TAG $zipPath $sumsPath `
+              --title "LawnLauncher $env:RELEASE_TAG" `
+              --notes 'Portable Windows 10/11 release with bundled Frosty .NET 4.8 worker, native GW1 tool DLLs, and 13 curated Core Pack mods. Verify downloads against SHA256SUMS.txt.'
+          }

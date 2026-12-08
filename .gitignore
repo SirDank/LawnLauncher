@@ -1,0 +1,38 @@
+# Rust / Cargo
+/debug/
+target/
+**/*.rs.bk
+*.pdb
+
+# Frontend / Node / Vite / Tauri
+node_modules/
+apps/desktop/dist/
+.vite/
+
+# .NET Frosty Worker Sidecar
+sidecars/**/bin/
+sidecars/**/obj/
+*.user
+*.suo
+
+# Portable Runtime State & Build Output (root-anchored so assets/mods/core/ & sidecars/tools/ stay tracked)
+/dist/
+/data/
+/mods/
+/tools/
+/profiles/
+/runtime/
+/ModData/
+launch_manifest.json
+proxy_status.json
+mods-manifest.local.json
+*.bak
+
+# Local scratchpad, test fixtures & browser automation artifacts
+/tmp/
+.playwright-cli/
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+desktop.ini

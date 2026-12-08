@@ -1,0 +1,488 @@
+<script lang="ts">
+  import {
+    AlertTriangle,
+    ArrowDown,
+    ArrowUp,
+    ArrowUpDown,
+    CheckCircle2,
+    Download,
+    ExternalLink,
+    FolderSearch,
+    RotateCcw,
+    Search,
+    Upload,
+    X
+  } from "@lucide/svelte";
+  import { subscribeDragDrop } from "../lib/ipc";
+  import {
+    computeModFilterCounts,
+    filterAndSortMods,
+    formatCategoryLabel,
+    getExternalSourceLabel,
+    isExternalHeavyMod,
+    resolveConflictNames,
+    type ModFilterTab
+  } from "../lib/rules";
+  import { launcher } from "../lib/state.svelte";
+  import { formatBytes } from "../lib/types";
+  import ToggleSwitch from "./ToggleSwitch.svelte";
+
+  let searchQuery = $state("");
+  let filterTab = $state<ModFilterTab>("all");
+  let fileInputEl = $state<HTMLInputElement | null>(null);
+  let dragHover = $state(false);
+
+  const filterCounts = $derived(
+    launcher.bootstrap
+      ? computeModFilterCounts(launcher.bootstrap.mods, launcher.editingProfile)
+      : { all: 0, enabled: 0, core: 0, heavy: 0, local: 0 }
+  );
+
+  const visibleFilterTabs = $derived(
+    (
+      [
+        { id: "all", label: "All" },
+        { id: "enabled", label: "Enabled" },
+        { id: "core", label: "Core Pack" },
+        { id: "heavy", label: "External" },
+        { id: "local", label: "Local" }
+      ] as { id: ModFilterTab; label: string }[]
+    ).filter((tab) => tab.id !== "heavy" || filterCounts.heavy > 0)
+  );
+
+  const rows = $derived(
+    launcher.bootstrap
+      ? filterAndSortMods(launcher.bootstrap.mods, launcher.editingProfile, filterTab, searchQuery)
+      : []
+  );
+
+  const editingEnabledCount = $derived(
+    launcher.editingProfile ? launcher.editingProfile.mods.filter((m) => m.enabled).length : 0
+  );
+
+  $effect(() => {
+    let disposed = false;
+    let cleanup: (() => void) | null = null;
+    subscribeDragDrop({
+      onHover: (hovering) => {
+        dragHover = hovering;
+      },
+      onDrop: (paths) => {
+        dragHover = false;
+        launcher.importLocalModPaths(paths);
+      }
+    }).then((unlisten) => {
+      if (disposed) {
+        unlisten();
+      } else {
+        cleanup = unlisten;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      cleanup?.();
+    };
+  });
+
+  function triggerImport() {
+    if (launcher.isDesktop) {
+      launcher.importLocalMod();
+    } else {
+      fileInputEl?.click();
+    }
+  }
+
+  function handleBrowserFilePick(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) {
+      launcher.importLocalMod(file);
+    }
+    input.value = "";
+  }
+
+  function handleHtmlDragOver(e: DragEvent) {
+    if (launcher.isDesktop) return;
+    e.preventDefault();
+    dragHover = true;
+  }
+
+  function handleHtmlDragLeave(e: DragEvent) {
+    if (launcher.isDesktop) return;
+    if (e.currentTarget === e.target) {
+      dragHover = false;
+    }
+  }
+
+  async function handleHtmlDrop(e: DragEvent) {
+    if (launcher.isDesktop) return;
+    e.preventDefault();
+    dragHover = false;
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    for (const file of files) {
+      await launcher.importLocalMod(file);
+    }
+  }
+</script>
+
+{#if launcher.bootstrap}
+  <div
+    class="relative space-y-4"
+    ondragover={handleHtmlDragOver}
+    ondragleave={handleHtmlDragLeave}
+    ondrop={handleHtmlDrop}
+    role="region"
+    aria-label="Mods library workspace"
+  >
+    <!-- Hidden file input strictly for browser preview import fallback -->
+    <input
+      bind:this={fileInputEl}
+      type="file"
+      accept=".fbmod,.zip,.rar,.7z"
+      onchange={handleBrowserFilePick}
+      class="hidden"
+      aria-hidden="true"
+      tabindex="-1"
+    />
+
+    {#if dragHover}
+      <div
+        class="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-6"
+      >
+        <div
+          class="flex max-w-[440px] flex-col items-center rounded-[8px] border-2 border-dashed border-[var(--accent)] bg-[var(--bg-card)] px-8 py-7 text-center shadow-2xl"
+        >
+          <Upload size={26} class="text-[var(--accent)]" />
+          <div class="mt-2.5 text-[15px] font-semibold text-[var(--fg-primary)]">
+            Drop GW1 Mod Archive to Import
+          </div>
+          <p class="mt-1 text-[12px] text-[var(--fg-secondary)]">
+            Supports <code class="mono">.fbmod</code>, <code class="mono">.zip</code>,
+            <code class="mono">.rar</code>, and <code class="mono">.7z</code>. Curated community
+            downloads match their card automatically.
+          </p>
+        </div>
+      </div>
+    {/if}
+
+    <!-- Top Toolbar: Preset Selector + Auto-Sort + Scan Downloads + Import -->
+    <section
+      aria-label="Profile and mod library controls"
+      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)] p-4"
+    >
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div class="min-w-[220px] flex-1 max-w-[360px]">
+          <label
+            for="mods-profile-select"
+            class="block text-[12px] font-medium text-[var(--fg-secondary)]"
+          >
+            Editing Launch Preset
+          </label>
+          <select
+            id="mods-profile-select"
+            value={launcher.editingProfileId}
+            onchange={(e) => launcher.selectEditingProfile(e.currentTarget.value)}
+            class="mt-1 w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] px-3 py-1.5 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
+          >
+            {#each launcher.bootstrap.profiles as profile (profile.id)}
+              <option value={profile.id}>
+                {profile.name} ({profile.mods.filter((m) => m.enabled).length} enabled)
+              </option>
+            {/each}
+          </select>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={!launcher.editingProfile || launcher.resettingDefaults}
+            onclick={() => launcher.resetEditingProfileToDefaults()}
+            title="Restore the default mod selection and load order for this preset"
+            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-45"
+          >
+            <RotateCcw size={14} />
+            {launcher.resettingDefaults ? "Resetting..." : "Reset to Defaults"}
+          </button>
+
+          <button
+            type="button"
+            disabled={!launcher.editingProfile || editingEnabledCount < 2}
+            onclick={() => launcher.autoSortMods()}
+            title="Sort compile load order automatically (QoL -> Gameplay -> Local -> Visuals/UI -> Diagnostics)"
+            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-45"
+          >
+            <ArrowUpDown size={14} />
+            Auto-Sort
+          </button>
+
+          <button
+            type="button"
+            disabled={launcher.scanningDownloads}
+            onclick={() => launcher.scanDownloads()}
+            class="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] px-3 py-1.5 text-[13px] font-medium text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-50"
+          >
+            <FolderSearch size={14} />
+            {launcher.scanningDownloads ? "Scanning..." : "Scan Downloads"}
+          </button>
+
+          <button
+            type="button"
+            onclick={triggerImport}
+            class="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
+          >
+            <Upload size={14} />
+            Import Mod
+          </button>
+        </div>
+      </div>
+
+      <!-- Search & Filter Bar -->
+      <div
+        class="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-control)] pt-3.5"
+      >
+        <div
+          role="tablist"
+          aria-label="Filter mods by tier"
+          class="inline-flex flex-wrap gap-1 rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-0.5"
+        >
+          {#each visibleFilterTabs as tab (tab.id)}
+            {@const active = filterTab === tab.id}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onclick={() => (filterTab = tab.id)}
+              class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[3px] px-2.5 py-1 text-[12px] font-medium transition-colors {active
+                ? 'bg-[var(--accent)] font-semibold text-[var(--accent-fg)]'
+                : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
+            >
+              <span>{tab.label}</span>
+              <span
+                class="tabular text-[11px] {active
+                  ? 'text-[var(--accent-fg)]/80'
+                  : 'text-[var(--fg-secondary)]/80'}"
+              >
+                {filterCounts[tab.id]}
+              </span>
+            </button>
+          {/each}
+        </div>
+
+        <div class="relative min-w-[220px] max-w-[320px] flex-1">
+          <Search
+            size={14}
+            class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--fg-secondary)]"
+          />
+          <label for="mod-search-input" class="sr-only">Search mods</label>
+          <input
+            id="mod-search-input"
+            type="text"
+            bind:value={searchQuery}
+            placeholder="Filter by name or category..."
+            class="w-full rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-panel)] py-1.5 pl-8 pr-8 text-[13px] text-[var(--fg-primary)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          {#if searchQuery.length > 0}
+            <button
+              type="button"
+              onclick={() => (searchQuery = "")}
+              aria-label="Clear search"
+              class="absolute right-2 top-1/2 -translate-y-1/2 rounded-[3px] p-0.5 text-[var(--fg-secondary)] hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
+            >
+              <X size={13} />
+            </button>
+          {/if}
+        </div>
+      </div>
+    </section>
+
+    <!-- Single-Table High-Density Mod Library -->
+    <section
+      aria-label="Curated and local GW1 mods"
+      class="overflow-hidden rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-card)]"
+    >
+      <div
+        class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-4 py-2 text-[12px] text-[var(--fg-secondary)]"
+      >
+        <span class="tabular">
+          Showing {rows.length} of {launcher.bootstrap.mods.length} mods ·
+          {editingEnabledCount} enabled in {launcher.editingProfile?.name ?? "preset"}
+        </span>
+        <span>Drop .fbmod, .zip, .rar, or .7z files anywhere here to import</span>
+      </div>
+
+      {#if rows.length === 0}
+        <div class="px-6 py-10 text-center text-[13px] text-[var(--fg-secondary)]">
+          No mods match the current filter. Clear the search box or import a local
+          <code class="mono text-[12px]">.fbmod</code> archive.
+        </div>
+      {:else}
+        <ul class="divide-y divide-[var(--border-control)]">
+          {#each rows as row (row.mod.id)}
+            {@const dl = launcher.activeDownloads[row.mod.id]}
+            {@const dlPct =
+              dl && dl.total_bytes > 0
+                ? Math.round((dl.bytes_downloaded / dl.total_bytes) * 100)
+                : 0}
+            {@const externalHeavy = isExternalHeavyMod(row.mod)}
+            {@const sourceLabel = getExternalSourceLabel(row.mod.external_url)}
+            {@const conflictNames = resolveConflictNames(
+              row.mod.guardrails.conflicts_with,
+              launcher.bootstrap.mods
+            )}
+            {@const canToggle =
+              row.enabled || row.mod.installed || row.mod.download_policy === "on_enable"}
+            <li
+              class="px-4 py-3 transition-colors {row.enabled
+                ? 'bg-[var(--bg-accent-subtle)]/40 hover:bg-[var(--bg-accent-subtle)]/70'
+                : 'hover:bg-[var(--hover-subtle)]'}"
+            >
+              <div class="flex items-center justify-between gap-4">
+                <!-- Left: Toggle + Metadata -->
+                <div class="flex min-w-0 flex-1 items-start gap-3">
+                  <ToggleSwitch
+                    checked={row.enabled}
+                    label="Toggle {row.mod.name}"
+                    disabled={Boolean(dl)}
+                    interactive={canToggle}
+                    className="mt-0.5"
+                    title={canToggle
+                      ? row.enabled
+                        ? "Disable mod"
+                        : "Enable mod"
+                      : `Get on ${sourceLabel} first, then drop or scan to enable`}
+                    ontoggle={() => launcher.toggleMod(row.mod, !row.enabled)}
+                  />
+
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      {#if row.enabled}
+                        <span class="mono text-[11px] font-semibold text-[var(--accent)]">
+                          #{row.enabledIndex + 1}
+                        </span>
+                      {/if}
+                      <span class="text-[13px] font-semibold text-[var(--fg-primary)]">
+                        {row.mod.name}
+                      </span>
+                      <span class="tabular text-[12px] text-[var(--fg-secondary)]">
+                        v{row.mod.version} · {formatBytes(row.mod.size_bytes)} ·
+                        {formatCategoryLabel(row.mod.category)}
+                      </span>
+                    </div>
+
+                    <p class="mt-0.5 text-[12px] leading-snug text-[var(--fg-secondary)]">
+                      {row.mod.description}
+                    </p>
+
+                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      {#if row.mod.installed && row.mod.local_import}
+                        <span class="inline-flex items-center gap-1 text-[var(--status-nominal)]">
+                          <CheckCircle2 size={11} />
+                          Local import
+                        </span>
+                      {:else if !row.mod.installed && !externalHeavy && row.mod.download_policy === "bundled"}
+                        <span class="inline-flex items-center gap-1 text-[var(--fg-secondary)]">
+                          <Download size={11} />
+                          Not installed yet · Drop or import to add
+                        </span>
+                      {:else if !row.mod.installed && !externalHeavy}
+                        <span class="inline-flex items-center gap-1 text-[var(--accent)]">
+                          <Download size={11} />
+                          Downloads when enabled
+                        </span>
+                      {/if}
+
+                      {#if row.mod.opt_in_mutator}
+                        <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">
+                          <AlertTriangle size={11} />
+                          Opt-in utility
+                        </span>
+                      {/if}
+
+                      {#if row.mod.guardrails.warn_in_modes.includes("official_ea")}
+                        <span class="inline-flex items-center gap-1 text-[var(--status-warning)]">
+                          <AlertTriangle size={11} />
+                          Offline / Private recommended
+                        </span>
+                      {/if}
+
+                      {#if conflictNames.length > 0}
+                        <span class="text-[var(--fg-secondary)]">
+                          Conflicts with: {conflictNames.join(", ")}
+                        </span>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right: External Download Action or Load Order Controls -->
+                <div class="flex shrink-0 items-center gap-1.5">
+                  {#if !row.mod.installed && row.mod.external_url}
+                    <a
+                      href={row.mod.external_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onclick={(e) => {
+                        if (launcher.isDesktop) {
+                          e.preventDefault();
+                        }
+                        launcher.openExternalModPage(row.mod);
+                      }}
+                      class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] border border-[var(--border-accent-subtle)] bg-[var(--bg-accent-subtle)] px-2.5 py-1 text-[12px] font-medium text-[var(--fg-primary)] transition-colors hover:border-[var(--accent)]"
+                    >
+                      <ExternalLink size={12} class="text-[var(--accent)]" />
+                      Get on {sourceLabel}
+                    </a>
+                  {/if}
+
+                  {#if row.enabled}
+                    <button
+                      type="button"
+                      disabled={row.enabledIndex <= 0}
+                      onclick={() => launcher.moveModOrder(row.mod.id, -1)}
+                      aria-label="Move {row.mod.name} up"
+                      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] p-1 text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-35"
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={row.enabledIndex >= row.totalEnabled - 1}
+                      onclick={() => launcher.moveModOrder(row.mod.id, 1)}
+                      aria-label="Move {row.mod.name} down"
+                      class="rounded-[4px] border border-[var(--border-control)] bg-[var(--bg-control)] p-1 text-[var(--fg-primary)] hover:bg-[var(--hover-subtle)] disabled:opacity-35"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                  {/if}
+                </div>
+              </div>
+
+              {#if dl}
+                <div class="mt-2.5 pl-[50px]">
+                  <div
+                    class="flex items-center justify-between text-[11px] text-[var(--fg-secondary)]"
+                  >
+                    <span>
+                      Downloading {dl.filename} ({formatBytes(dl.bytes_downloaded)} /
+                      {formatBytes(dl.total_bytes)})
+                    </span>
+                    <span class="mono">{dlPct}%</span>
+                  </div>
+                  <div
+                    class="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-[var(--border-control)]"
+                  >
+                    <div
+                      class="h-full bg-[var(--accent)] transition-all duration-150"
+                      style="width: {dlPct}%"
+                    ></div>
+                  </div>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  </div>
+{/if}

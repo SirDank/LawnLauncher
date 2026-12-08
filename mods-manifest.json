@@ -1,0 +1,504 @@
+{
+  "$schema": "https://lawnlauncher.invalid/schemas/mods-manifest-v1.json",
+  "schema_version": 1,
+  "manifest_revision": "2026.12.08.1",
+  "assets_release_base_url": "https://github.com/SirDank/LawnLauncher/releases/download/mod-assets",
+  "tools": [
+    {
+      "id": "frosty-gw1-sdk",
+      "name": "Frosty Mod Manager GW1 Runtime SDK",
+      "version": "1.0.7-gw1",
+      "license": "CC-BY-NC-ND-4.0 (Upstream FrostyToolsuite)",
+      "asset_filename": "frosty-gw1-sdk.zip",
+      "install_relpath": "tools/FrostyCore.dll",
+      "size_bytes": 17301504,
+      "sha256": "bundled",
+      "download_policy": "bundled",
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://github.com/CadeEvs/FrostyToolsuite + community writable PVZ1SDK.dll profile",
+        "permission_status": "permitted",
+        "evidence_url": "https://github.com/CadeEvs/FrostyToolsuite",
+        "notes": "Bundled directly from sidecars/gw1-frosty-worker/lib/ into portable tools/ (FrostyCore.dll, FrostySdk.dll, FrostyModSupport.dll, Profiles/PVZ1SDK.dll, Plugins/, ThirdParty/)."
+      }
+    },
+    {
+      "id": "gardengate-gw1",
+      "name": "GardenGate GW1 Server DLL",
+      "version": "1.2.3",
+      "license": "GPL-3.0",
+      "asset_filename": "GardenGate_GW1-1.2.3.dll",
+      "install_relpath": "tools/GardenGate_GW1.dll",
+      "size_bytes": 427520,
+      "sha256": "8f1bdff893eef2ce23706f16bc5ea2d8c2e37b2768998cd0c5fdb61b1fa26842",
+      "download_policy": "bundled",
+      "verification_status": "verified_upstream",
+      "redistribution": {
+        "source": "https://github.com/nocss42/GardenGate/releases/tag/1.2.3",
+        "permission_status": "open_source_gpl3",
+        "evidence_url": "https://github.com/nocss42/GardenGate/commit/fca8a98799321176b367dce0e4751476344e748e",
+        "notes": "Bundled from sidecars/tools/GardenGate_GW1.dll into portable tools/ (extracted from GardenGate.zip dinput8.dll, 427520 bytes) under GPL-3.0."
+      }
+    },
+    {
+      "id": "cypress-gw1",
+      "name": "Cypress GW1 Server DLL",
+      "version": "2.1.3",
+      "license": "GPL-3.0",
+      "asset_filename": "Cypress_GW1-2.1.3.dll",
+      "install_relpath": "tools/Cypress_GW1.dll",
+      "size_bytes": 1636352,
+      "sha256": "84b82e38bfca8d627f64a154bec07f38e1ae06030d5013c3233d142b282acc7b",
+      "download_policy": "bundled",
+      "verification_status": "verified_upstream",
+      "redistribution": {
+        "source": "https://github.com/PvZ-Cypress/Cypress/releases/tag/2.1.3",
+        "permission_status": "open_source_gpl3",
+        "evidence_url": "https://github.com/PvZ-Cypress/Cypress/releases/tag/2.1.3",
+        "notes": "Bundled from sidecars/tools/Cypress_GW1.dll into portable tools/ (extracted from Cypress-2.1.3.zip cypress_GW1.dll, 1636352 bytes) under GPL-3.0."
+      }
+    },
+    {
+      "id": "pvz-gw-map-loader",
+      "name": "PvZ GW1 Map Loader",
+      "version": "1.1.0",
+      "license": "Third-Party Upstream (natv1337/PvZ-GW-Map-Loader)",
+      "asset_filename": "PVZGardenWarfareMapLoader.v1.1.0.dll",
+      "install_relpath": "tools/PvZ-GW-Map-Loader.dll",
+      "size_bytes": 399872,
+      "sha256": "d33f48ad4b487d351e9b7797a6a0f612825efe8f6ff26e4bcb7758a2610d7555",
+      "download_policy": "bundled",
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://github.com/natv1337/PvZ-GW-Map-Loader",
+        "permission_status": "pending_permission",
+        "evidence_url": "https://github.com/natv1337/PvZ-GW-Map-Loader",
+        "notes": "Bundled from sidecars/tools/PvZ-GW-Map-Loader.dll into portable tools/ when present in repo; falls back to manual placement if omitted."
+      }
+    },
+    {
+      "id": "gw1-cinematic-tools",
+      "name": "GW1 Cinematic Tools",
+      "version": "1.3",
+      "license": "Third-Party Upstream (Nexus Mods #25)",
+      "asset_filename": "GW1-CameraTools-1.3.dll",
+      "install_relpath": "tools/GW1-CameraTools.dll",
+      "size_bytes": 9993728,
+      "sha256": "39522e1088294507d553ece4f8f04ad612b4c3d0e8a7fcb4cda04742d0682f10",
+      "download_policy": "bundled",
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/25",
+        "permission_status": "pending_permission",
+        "evidence_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/25",
+        "notes": "Bundled from sidecars/tools/GW1-CameraTools.dll into portable tools/ when present in repo; falls back to manual placement if omitted."
+      }
+    }
+  ],
+  "mods": [
+    {
+      "id": "gw1-faster-loading",
+      "name": "GW1 Faster Loading Times",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "GW1_fasterloadingtimes.fbmod",
+      "install_relpath": "mods/core/GW1_fasterloadingtimes.fbmod",
+      "size_bytes": 43541,
+      "sha256": "f8d8efcc0cf9123764360cf0ec4ebd8af5c554faef0a61335b90a2b5d5b82adf",
+      "download_policy": "bundled",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Reduces Frostbite loading screen durations. Brief ~1s sped-up UI animation right after load is expected.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/1",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Brief ~1s fast UI animation right after loading is normal."
+        ]
+      },
+      "verification_status": "bundled"
+    },
+    {
+      "id": "gw1-privateplay-ai",
+      "name": "GW1 PrivatePlay (with AI)",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "PrivatePlayGW1.fbmod",
+      "install_relpath": "mods/core/PrivatePlayGW1.fbmod",
+      "size_bytes": 1721131,
+      "sha256": "e2a8b49890ac3f835da690978fc432aaced9c19f8499e1a4250f9cf63ec193e0",
+      "download_policy": "bundled",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Enables 24v24 max AI bots in Team Vanquish, Suburbination, and Gardens & Graveyards (switch via INSERT Map Loader after entering Garden Ops).",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19",
+      "guardrails": {
+        "warn_in_modes": ["official_ea"],
+        "conflicts_with": ["gw2-abilities-in-gw1", "pvz-gw1-graveyard-ops"],
+        "requires_tools": ["pvz-gw-map-loader"],
+        "warning_message": "Intended for Private (Offline AI, GardenGate, Cypress) play. Conflicts with GW2 Abilities in GW1 and PvZ GW1 - Graveyard Ops due to overlapping EBX kit, AI, and NetworkRegistry assets that can crash Server::update (0xc0000005).",
+        "runtime_notes": [
+          "Press INSERT in-game to toggle Map Loader.",
+          "Enter a Garden Ops lobby first before switching modes."
+        ]
+      },
+      "verification_status": "bundled"
+    },
+    {
+      "id": "global-matchmaking",
+      "name": "Global Matchmaking",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "global-matchmaking.fbmod",
+      "install_relpath": "mods/core/global-matchmaking.fbmod",
+      "size_bytes": 7102,
+      "sha256": "b8321a1ee6ae1fa2f14596990cb35cff3400d4697053cac75bef1c84e8d7cad8",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Expands Official EA matchmaking region pool. Shows GLOBAL-MATCHMAKING-ENABLED on Multiplayer hover.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/37",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "P2P Garden Ops lobbies can experience higher ping across regions; redundant in Offline/Private modes."
+        ]
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/37",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "pvz-gw1-night-maps",
+      "name": "PvZ GW1 - Night Maps",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "pvz-gw1-night-maps.fbmod",
+      "install_relpath": "mods/core/pvz-gw1-night-maps.fbmod",
+      "size_bytes": 8428878,
+      "sha256": "dc2a8e979393ffec95492f33fe94ad69f1b421691942b4ff3b4fe641f9c6e1fe",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Switches supported Garden Ops co-op maps to atmospheric night weather presets.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/27",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": ["fresh-bloom", "performance-lighting"],
+        "requires_tools": [],
+        "warning_message": "Lighting overlap with Fresh-Bloom Remastered or Performance Lighting.",
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/27",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "gestures-without-restriction",
+      "name": "Gestures Without Restriction",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "gestures-without-restriction.fbmod",
+      "install_relpath": "mods/core/gestures-without-restriction.fbmod",
+      "size_bytes": 2340336,
+      "sha256": "1615200acd5f89f72e1e1a532cae0b1be944398f7463545d8424173e8c944653",
+      "download_policy": "bundled",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Unlocks full camera rotation during character gestures to match GW2 behavior.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/7",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/7",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "performance-lighting",
+      "name": "Performance Lighting",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "performance-lighting.fbmod",
+      "install_relpath": "mods/core/performance-lighting.fbmod",
+      "size_bytes": 282898,
+      "sha256": "11f81e2ef8b2ae3d1c197735aed1c1a8bd90c3b6ffd82f46813f2d2379b4df30",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Strips secondary non-sun light emitters for higher frame rates on integrated GPUs.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/20",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": ["fresh-bloom", "pvz-gw1-night-maps"],
+        "requires_tools": [],
+        "warning_message": "Lighting overlap with Fresh-Bloom Remastered and PvZ GW1 - Night Maps.",
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/20",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "gw2-abilities-in-gw1",
+      "name": "GW2 Abilities in GW1",
+      "version": "3.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "gw2-abilities-in-gw1-v3.fbmod",
+      "install_relpath": "mods/core/gw2-abilities-in-gw1-v3.fbmod",
+      "size_bytes": 8458690,
+      "sha256": "d2760ebd5392f07fa195e7ba2b46eef10a67cac508e710fd6ac9983ed4c9ca5e",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gameplay",
+      "description": "Adds Dark Bean Bomb, Dark Garlic Drone, and Heal Beam of Science to GW1 (8.1 MB; disable PrivatePlay AI before enabling).",
+      "external_url": "https://gamebanana.com/mods/684131",
+      "guardrails": {
+        "warn_in_modes": ["official_ea"],
+        "conflicts_with": ["gw1-privateplay-ai", "pvz-gw1-graveyard-ops"],
+        "requires_tools": [],
+        "warning_message": "Official EA MP-Lock risk, plus shared EBX kit/NetworkRegistry overlap with GW1 PrivatePlay (with AI) and PvZ GW1 - Graveyard Ops that causes Server::update crashes (0xc0000005) when combined. Japanese language is unsupported.",
+        "runtime_notes": [
+          "Use in Private mode without GW1 PrivatePlay (with AI) or Graveyard Ops enabled."
+        ]
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://gamebanana.com/mods/684131",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "did-my-mods-load",
+      "name": "Did My Mods Load",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "did-my-mods-load.fbmod",
+      "install_relpath": "mods/core/did-my-mods-load.fbmod",
+      "size_bytes": 46832,
+      "sha256": "5e14a9f797b997601a9435ac78c50728aeaa1a407a9b55a70820fdabc07e9a3d",
+      "download_policy": "bundled",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "diagnostic",
+      "description": "Lightweight title-screen marker confirming Frosty ModData loaded properly in-game.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "ultrawide-hud-fix",
+      "name": "Ultrawide HUD Fix",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "ultrawide-hud-fix.fbmod",
+      "install_relpath": "mods/core/ultrawide-hud-fix.fbmod",
+      "size_bytes": 34522,
+      "sha256": "ae5d54ddc577ae35525591a53ef9f617ce0593dc84bd4da80025a015d8fa1965",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Centers and rescales GW1 HUD anchors cleanly for 21:9 and 32:9 monitors.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "debug-menu",
+      "name": "Debug Menu",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "debug-menu.fbmod",
+      "install_relpath": "mods/core/debug-menu.fbmod",
+      "size_bytes": 78835,
+      "sha256": "fcb391d149b3109a1438c92a02a60d797b9f082a3296b46c456c7b65c11be3ca",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": true,
+      "category": "utility",
+      "description": "Opt-in cheat/unlocker utility accessed via More -> Options / Pause -> Options.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/51",
+      "guardrails": {
+        "warn_in_modes": ["official_ea"],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Opt-in cheat/debug mutator. Some options are reported buggy and overlap with GardenGate's built-in unlocker.",
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/51",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "unlock-all-achievements",
+      "name": "Unlock All Achievements",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "unlock-all-achievements.fbmod",
+      "install_relpath": "mods/core/unlock-all-achievements.fbmod",
+      "size_bytes": 185089,
+      "sha256": "7a126de035aaf6e171b4dcd7bb250fa6aa5dc5e9f87adce1c3ae2200a105e5da",
+      "download_policy": "bundled",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "utility",
+      "description": "Automatically unlocks all GW1 achievements in Offline AI and private server profiles.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/2",
+      "guardrails": {
+        "warn_in_modes": ["official_ea"],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Official EA risk: immediately unlocks all GW1 achievements on launch. Safe for Offline AI, GardenGate, and Cypress profiles.",
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/2",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled in assets/mods/core/."
+      }
+    },
+    {
+      "id": "fresh-bloom",
+      "name": "Fresh-Bloom Remastered",
+      "version": "1.0.4",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "FreshBloom.fbmod",
+      "install_relpath": "mods/core/FreshBloom.fbmod",
+      "size_bytes": 186272419,
+      "sha256": "f6da334a9ddd0d30c9162c1b96688c179c3cd709e7495e76ae7ebf33d54b986f",
+      "download_policy": "bundled",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Visual and lighting overhaul verified as native Frosty .fbmod v5 (178 MB; zero ReShade required).",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": ["performance-lighting", "pvz-gw1-night-maps"],
+        "requires_tools": [],
+        "warning_message": "Lighting overlap with Performance Lighting and PvZ GW1 - Night Maps.",
+        "runtime_notes": []
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled via Git LFS in assets/mods/core/."
+      }
+    },
+    {
+      "id": "pvz-gw1-graveyard-ops",
+      "name": "PvZ GW1 - Graveyard Ops",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "pvz-gw1-graveyard-ops-v1.1.fbmod",
+      "install_relpath": "mods/core/pvz-gw1-graveyard-ops-v1.1.fbmod",
+      "size_bytes": 195889412,
+      "sha256": "27f515717e95c3ca1d16b325fd59adc0302b8f321cb13a761de0d68661dbcbe6",
+      "download_policy": "bundled",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Recreates GW2 Graveyard Ops inside GW1 (187 MB; disable PrivatePlay AI before enabling).",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
+      "guardrails": {
+        "warn_in_modes": ["official_ea"],
+        "conflicts_with": ["gw1-privateplay-ai", "gw2-abilities-in-gw1"],
+        "requires_tools": [],
+        "warning_message": "Intended for Private Ops rather than Official EA play. Overlaps 56 EBX AI, kit, and NetworkRegistry assets with GW1 PrivatePlay (with AI) and GW2 Abilities in GW1 — enabling together crashes Server::update (0xc0000005).",
+        "runtime_notes": [
+          "Disable GW1 PrivatePlay (with AI) before launching Graveyard Ops."
+        ]
+      },
+      "verification_status": "bundled",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
+        "permission_status": "pending_permission",
+        "notes": "Core Pack mod bundled via Git LFS in assets/mods/core/."
+      }
+    }
+  ]
+}
