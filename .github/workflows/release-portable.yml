@@ -18,10 +18,24 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: "win-x64"
+      - name: Cache NuGet Packages (.NET 4.8 Sidecar)
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('sidecars/gw1-frosty-worker/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: "npm"
+      - name: Cache npx Tooling (Tauri CLI)
+        uses: actions/cache@v5
+        with:
+          path: ~/AppData/Local/npm-cache/_npx
+          key: ${{ runner.os }}-npx-${{ hashFiles('package-lock.json') }}
+          restore-keys: ${{ runner.os }}-npx-
       - name: Install Frontend Dependencies
         run: npm ci
       - name: Build Portable App, Rust dinput8 Proxy & .NET 4.8 Frosty Worker

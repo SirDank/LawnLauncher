@@ -301,13 +301,6 @@ export async function dismissLastSessionOutcome(): Promise<void> {
   mockBackend.dismissLastSessionOutcome();
 }
 
-export async function rollbackAppVersion(): Promise<string[]> {
-  if (isTauriRuntime()) {
-    return invoke<string[]>("rollback_app_version");
-  }
-  return mockBackend.rollbackAppVersion();
-}
-
 export async function subscribeTauriEvents(handlers: {
   onFrostyProgress: (ev: FrostyProgressEvent) => void;
   onAssetProgress: (ev: DownloadProgress) => void;

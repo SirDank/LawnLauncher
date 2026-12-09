@@ -13,8 +13,8 @@ use gw1_assets::importer::{
 };
 use gw1_assets::manifest::{ModsManifest, STANDING_MOD_ASSETS_BASE_URL};
 use gw1_assets::updater::{
-    check_github_app_update, download_update_zip_streaming, has_app_rollback_backups,
-    stage_app_update_zip, validate_github_release_asset_url, verify_zip_against_sha256sums,
+    check_github_app_update, download_update_zip_streaming, stage_app_update_zip,
+    validate_github_release_asset_url, verify_zip_against_sha256sums,
     write_detached_swapper_script, AppUpdateCheck,
 };
 use gw1_core::config::AppConfig;
@@ -73,7 +73,6 @@ pub struct BootstrapPayload {
     pub offline_presets: Vec<OfflineMapPreset>,
     pub server_presets: Vec<OfflineMapPreset>,
     pub cypress_server: ManagedServerStatus,
-    pub rollback_app_available: bool,
     pub latest_lkg: Option<LkgSnapshot>,
     pub last_session_outcome: Option<LaunchSessionOutcome>,
     pub last_launch_error: Option<String>,
@@ -161,7 +160,6 @@ pub fn get_bootstrap_state(state: State<'_, SharedAppState>) -> Result<Bootstrap
         offline_presets: verified_offline_presets(),
         server_presets: verified_server_map_presets(),
         cypress_server,
-        rollback_app_available: has_app_rollback_backups(&state.paths),
         latest_lkg,
         last_session_outcome,
         last_launch_error,
@@ -878,14 +876,9 @@ pub fn run_panic_vanilla_reset(
 
 #[tauri::command]
 pub async fn check_app_update(state: State<'_, SharedAppState>) -> Result<AppUpdateCheck, String> {
-    check_github_app_update(
-        &state.http,
-        "SirDank/LawnLauncher",
-        env!("CARGO_PKG_VERSION"),
-        &state.paths,
-    )
-    .await
-    .map_err(map_err)
+    check_github_app_update(&state.http, "SirDank/LawnLauncher", env!("CARGO_PKG_VERSION"))
+        .await
+        .map_err(map_err)
 }
 
 #[tauri::command]
@@ -953,42 +946,6 @@ pub async fn apply_app_update(
     }
 
     Ok(zip_name.to_string())
-}
-
-#[tauri::command]
-pub fn rollback_app_version(
-    app: AppHandle,
-    state: State<'_, SharedAppState>,
-) -> Result<Vec<String>, String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script =
-            gw1_assets::updater::write_detached_rollback_script(&state.paths, std::process::id())
-                .map_err(map_err)?;
-        std::process::Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-File",
-            ])
-            .arg(&script)
-            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(map_err)?;
-        app.exit(0);
-        Ok(vec!["scheduled detached rollback from *.bak".into()])
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = app;
-        gw1_assets::updater::rollback_app_from_backups(&state.paths).map_err(map_err)
-    }
 }
 
 pub fn init_shared_state(paths: PortablePaths) -> anyhow::Result<SharedAppState> {

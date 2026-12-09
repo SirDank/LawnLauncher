@@ -13,39 +13,52 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Grant Workspace Access for Unelevated WebView2 Smoke Test
-        shell: pwsh
-        run: |
-          icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" /Q
-          $npmCache = Join-Path $env:LOCALAPPDATA 'npm-cache'
-          New-Item -ItemType Directory -Force -Path $npmCache | Out-Null
-          icacls $npmCache /grant "Everyone:(OI)(CI)F" /Q
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: "win-x64"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      - name: Cache NuGet Packages (.NET 4.8 Sidecar)
+        uses: actions/cache@v5
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('sidecars/gw1-frosty-worker/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest, cargo-deny
+      - name: Cache actionlint
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/actionlint
+          key: ${{ runner.os }}-actionlint-v1.7.12
       - name: Lint GitHub Workflows (actionlint)
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
           $dir = Join-Path $env:RUNNER_TEMP 'actionlint'
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          $zip = Join-Path $dir 'actionlint.zip'
-          Invoke-WebRequest 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip' -OutFile $zip
-          Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          if (-not (Test-Path (Join-Path $dir 'actionlint.exe'))) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $zip = Join-Path $dir 'actionlint.zip'
+            Invoke-WebRequest 'https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_windows_amd64.zip' -OutFile $zip
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+          }
           & (Join-Path $dir 'actionlint.exe')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: "npm"
+      - name: Cache npx Tooling (Tauri CLI & WebdriverIO)
+        uses: actions/cache@v5
+        with:
+          path: ~/AppData/Local/npm-cache/_npx
+          key: ${{ runner.os }}-npx-${{ hashFiles('package-lock.json') }}
+          restore-keys: ${{ runner.os }}-npx-
       - name: Install Frontend Dependencies
         run: npm ci
       - name: Auto-format Rust & Frontend on main push
@@ -68,12 +81,8 @@ jobs:
           }
       - name: Run Unified Quality Gates
         run: cargo xtask ci
-      - name: Cache tauri-driver
-        uses: actions/cache@v5
-        with:
-          path: ~/.cargo/bin/tauri-driver.exe
-          key: ${{ runner.os }}-tauri-driver-v1
-      - name: Install WebView2 Driver, tauri-driver & gsudo
+      - name: Resolve WebView2 Version
+        id: wv2
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -96,11 +105,30 @@ jobs:
             $version = & $getWv2Version
           }
           if (-not $version) { throw 'No WebView2 runtime found in registry' }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+      - name: Cache msedgedriver
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/msedgedriver
+          key: ${{ runner.os }}-msedgedriver-${{ steps.wv2.outputs.version }}
+      - name: Cache tauri-driver
+        uses: actions/cache@v5
+        with:
+          path: ~/.cargo/bin/tauri-driver.exe
+          key: ${{ runner.os }}-tauri-driver-v1
+      - name: Install WebView2 Driver, tauri-driver & gsudo
+        env:
+          WV2_VERSION: ${{ steps.wv2.outputs.version }}
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
           $driverDir = Join-Path $env:RUNNER_TEMP 'msedgedriver'
-          New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
-          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$driverDir\edgedriver.zip"
-          Expand-Archive "$driverDir\edgedriver.zip" -DestinationPath $driverDir -Force
-          Write-Host "WebView2 $version; $(& "$driverDir\msedgedriver.exe" --version)"
+          if (-not (Test-Path (Join-Path $driverDir 'msedgedriver.exe'))) {
+            New-Item -ItemType Directory -Force -Path $driverDir | Out-Null
+            Invoke-WebRequest "https://msedgedriver.microsoft.com/$env:WV2_VERSION/edgedriver_win64.zip" -OutFile "$driverDir\edgedriver.zip"
+            Expand-Archive "$driverDir\edgedriver.zip" -DestinationPath $driverDir -Force
+          }
+          Write-Host "WebView2 $env:WV2_VERSION; $(& "$driverDir\msedgedriver.exe" --version)"
           $driverDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           if (-not (Test-Path "$HOME\.cargo\bin\tauri-driver.exe")) {
             cargo install tauri-driver --locked
@@ -109,7 +137,14 @@ jobs:
             winget install gerardog.gsudo --accept-source-agreements --accept-package-agreements
           }
       - name: Package Portable Smoke Build (--no-bundle)
-        run: cargo xtask package-portable --tag smoke
+        run: .\target\debug\xtask.exe package-portable --tag smoke --skip-sidecars
+      - name: Grant Workspace Access for Unelevated WebView2 Smoke Test
+        shell: pwsh
+        run: |
+          icacls "$env:GITHUB_WORKSPACE" /grant "Everyone:(OI)(CI)F" /Q
+          $npmCache = Join-Path $env:LOCALAPPDATA 'npm-cache'
+          New-Item -ItemType Directory -Force -Path $npmCache | Out-Null
+          icacls $npmCache /grant "Everyone:(OI)(CI)F" /Q
       - name: Run Unelevated Portable Isolation Smoke Test
         shell: pwsh
         run: |

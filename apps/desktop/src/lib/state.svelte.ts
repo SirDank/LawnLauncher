@@ -20,7 +20,6 @@ import {
   reorderProfileMods,
   resetProfileModsToDefaults as resetProfileModsToDefaultsIpc,
   restartEaBackgroundServiceUac,
-  rollbackAppVersion,
   rollbackLkgProfile,
   runPanicVanillaReset,
   saveAppConfig,
@@ -91,6 +90,8 @@ class LauncherStore {
   pendingMutatorConfirm = $state<ModRecord | null>(null);
   updateCheck = $state<AppUpdateCheck | null>(null);
   checkingUpdate = $state(false);
+  updatingApp = $state(false);
+  updateBannerDismissed = $state(false);
 
   // Rolling mod-assets Core Pack download / SHA-256 update banner
   coreFetchBanner = $state<{
@@ -218,6 +219,9 @@ class LauncherStore {
 
       if (this.bootstrap.config.auto_fetch_core_assets) {
         void this.syncCoreModsOnStartup();
+      }
+      if (this.isDesktop) {
+        void this.checkAppUpdateOnStartup();
       }
     } catch (err) {
       this.notify("error", `Failed to initialize LawnLauncher: ${String(err)}`);
@@ -956,11 +960,24 @@ class LauncherStore {
     this.notify("success", `Updated GW1 install path to ${picked}.`);
   }
 
+  async checkAppUpdateOnStartup() {
+    try {
+      const check = await checkAppUpdate();
+      this.updateCheck = check;
+      if (check.update_available) {
+        this.notify("info", `LawnLauncher ${check.latest_version ?? "update"} is available.`);
+      }
+    } catch {
+      // Background update checks stay silent when offline or rate-limited.
+    }
+  }
+
   async runUpdateCheck() {
     this.checkingUpdate = true;
     try {
       this.updateCheck = await checkAppUpdate();
       if (this.updateCheck.update_available) {
+        this.updateBannerDismissed = false;
         this.notify("info", `App update ${this.updateCheck.latest_version} available.`);
       } else {
         this.notify("success", "LawnLauncher is up to date.");
@@ -973,6 +990,8 @@ class LauncherStore {
   }
 
   async applyUpdate() {
+    if (this.updatingApp) return;
+    this.updatingApp = true;
     try {
       const nextVer = await applyAppUpdate(
         this.updateCheck?.zip_url,
@@ -982,21 +1001,12 @@ class LauncherStore {
       this.updateCheck = await checkAppUpdate();
       this.notify(
         "success",
-        `Updated App-Owned binaries to ${nextVer} (*.bak rollback saved; data/ and mods/ preserved).`
+        `Updated app binaries to ${nextVer} (data/, profiles/, and mods/ preserved).`
       );
     } catch (err) {
       this.notify("error", `Update failed: ${String(err)}`);
-    }
-  }
-
-  async rollbackApp() {
-    try {
-      const files = await rollbackAppVersion();
-      this.bootstrap = await getBootstrapState();
-      this.updateCheck = await checkAppUpdate();
-      this.notify("success", `Rolled back ${files.length} App-Owned file(s) from *.bak backups.`);
-    } catch (err) {
-      this.notify("error", String(err));
+    } finally {
+      this.updatingApp = false;
     }
   }
 

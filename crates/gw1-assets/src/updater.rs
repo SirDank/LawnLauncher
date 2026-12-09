@@ -1,4 +1,4 @@
-// LawnLauncher — Pure-Rust Atomic App-Only Self-Updater & `*.bak` Rollback
+// LawnLauncher — Pure-Rust Atomic App-Only Self-Updater
 // Copyright (C) 2026 SirDank and LawnLauncher contributors
 // Never uses tauri-plugin-updater. Preserves mods/, profiles/, and data/ untouched.
 // SPDX-License-Identifier: GPL-3.0-only
@@ -20,7 +20,7 @@ const MAX_UPDATE_ZIP_BYTES: u64 = 1024 * 1024 * 1024;
 /// Maximum allowed uncompressed size for any single app-owned binary/manifest file (128 MiB).
 const MAX_APP_OWNED_FILE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Strictly App-Owned files eligible for atomic replacement and `*.bak` rollback.
+/// Strictly App-Owned files eligible for atomic replacement on update.
 /// User-preserved folders (`mods/`, `profiles/`, `data/`, 3rd-party DLLs in `tools/`) are never touched.
 pub const APP_OWNED_RELPATHS: &[&str] = &[
     "lawnlauncher.exe",
@@ -140,7 +140,6 @@ pub struct AppUpdateCheck {
     pub zip_url: Option<String>,
     pub sha256sums_url: Option<String>,
     pub release_notes: Option<String>,
-    pub rollback_available: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -158,16 +157,10 @@ struct GitHubAsset {
     browser_download_url: String,
 }
 
-pub fn has_app_rollback_backups(paths: &PortablePaths) -> bool {
-    paths.root.join("lawnlauncher.exe.bak").is_file()
-        || paths.tools_dir.join("dinput8.dll.bak").is_file()
-}
-
 pub async fn check_github_app_update(
     client: &reqwest::Client,
     repo_slug: &str,
     current_version: &str,
-    paths: &PortablePaths,
 ) -> Result<AppUpdateCheck> {
     let url = format!("https://api.github.com/repos/{repo_slug}/releases");
     let releases: Vec<GitHubRelease> = client
@@ -199,7 +192,6 @@ pub async fn check_github_app_update(
         }
     }
 
-    let rollback_available = has_app_rollback_backups(paths);
     let Some((latest_ver, rel)) = best else {
         return Ok(AppUpdateCheck {
             current_version: current_version.to_string(),
@@ -208,7 +200,6 @@ pub async fn check_github_app_update(
             zip_url: None,
             sha256sums_url: None,
             release_notes: None,
-            rollback_available,
         });
     };
 
@@ -230,7 +221,6 @@ pub async fn check_github_app_update(
         zip_url,
         sha256sums_url,
         release_notes: rel.body.clone(),
-        rollback_available,
     })
 }
 
@@ -315,7 +305,7 @@ pub fn stage_app_update_zip(paths: &PortablePaths, verified_zip: &Path) -> Resul
     Ok(unpacked_dir)
 }
 
-/// Applies staged App-Owned files with `*.bak` backups while leaving `mods/`, `profiles/`, and `data/` untouched.
+/// Applies staged App-Owned files while leaving `mods/`, `profiles/`, and `data/` untouched.
 /// Used directly in tests and invoked by the detached Windows swapper script after `lawnlauncher.exe` exits.
 pub fn apply_staged_app_update_in_place(
     paths: &PortablePaths,
@@ -331,34 +321,10 @@ pub fn apply_staged_app_update_in_place(
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent)?;
         }
-        if dst.is_file() {
-            let bak = PathBuf::from(format!("{}.bak", dst.display()));
-            fs::copy(&dst, &bak)?;
-        }
         fs::copy(&src, &dst)?;
         swapped.push((*rel).to_string());
     }
     Ok(swapped)
-}
-
-/// Restores previous App-Owned binaries from `*.bak` files for 1-click app-version rollback.
-pub fn rollback_app_from_backups(paths: &PortablePaths) -> Result<Vec<String>> {
-    let mut restored = Vec::new();
-    for rel in APP_OWNED_RELPATHS {
-        let dst = paths.root.join(rel);
-        let bak = PathBuf::from(format!("{}.bak", dst.display()));
-        if bak.is_file() {
-            fs::copy(&bak, &dst)?;
-            let _ = fs::remove_file(&bak);
-            restored.push((*rel).to_string());
-        }
-    }
-    if restored.is_empty() {
-        return Err(AssetsError::Update(
-            "no *.bak app rollback backups found".into(),
-        ));
-    }
-    Ok(restored)
 }
 
 fn escape_ps_single_quoted(value: &str) -> Result<String> {
@@ -393,41 +359,7 @@ foreach ($rel in $AppOwned) {{
         $dst = Join-Path '{root}' $rel
         $dstDir = Split-Path $dst -Parent
         if (-not (Test-Path -LiteralPath $dstDir)) {{ New-Item -ItemType Directory -Path $dstDir -Force | Out-Null }}
-        if (Test-Path -LiteralPath $dst) {{ Copy-Item -LiteralPath $dst -Destination "$dst.bak" -Force }}
         Copy-Item -LiteralPath $src -Destination $dst -Force
-    }}
-}}
-Start-Process -FilePath (Join-Path '{root}' 'lawnlauncher.exe')
-"#
-    );
-    fs::write(&script_path, script)?;
-    Ok(script_path)
-}
-
-/// Writes a detached PowerShell rollback script into `data/update-staging/rollback-update.ps1`
-/// so Windows can restore `lawnlauncher.exe.bak` over the running executable without
-/// `ERROR_SHARING_VIOLATION`, then relaunch LawnLauncher.
-pub fn write_detached_rollback_script(paths: &PortablePaths, parent_pid: u32) -> Result<PathBuf> {
-    if !has_app_rollback_backups(paths) {
-        return Err(AssetsError::Update(
-            "no *.bak app rollback backups found".into(),
-        ));
-    }
-    let script_path = paths.update_staging_dir.join("rollback-update.ps1");
-    let root = escape_ps_single_quoted(&paths.root.display().to_string())?;
-    let script = format!(
-        r#"$ErrorActionPreference = 'Stop'
-$ParentPid = {parent_pid}
-while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {{
-    Start-Sleep -Milliseconds 250
-}}
-$AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
-foreach ($rel in $AppOwned) {{
-    $dst = Join-Path '{root}' $rel
-    $bak = "$dst.bak"
-    if (Test-Path -LiteralPath $bak) {{
-        Copy-Item -LiteralPath $bak -Destination $dst -Force
-        Remove-Item -LiteralPath $bak -Force
     }}
 }}
 Start-Process -FilePath (Join-Path '{root}' 'lawnlauncher.exe')
@@ -474,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn simulated_portable_update_and_bak_rollback_preserves_user_data() {
+    fn simulated_portable_update_preserves_user_data() {
         let dir = tempdir().unwrap();
         let paths = PortablePaths::from_root(dir.path().join("LawnLauncher"));
         paths.ensure_layout().unwrap();
@@ -516,13 +448,6 @@ mod tests {
         assert_eq!(
             fs::read(paths.mods_local_dir.join("my_custom.fbmod")).unwrap(),
             b"user-mod"
-        );
-        assert!(has_app_rollback_backups(&paths));
-
-        rollback_app_from_backups(&paths).unwrap();
-        assert_eq!(
-            fs::read(paths.root.join("lawnlauncher.exe")).unwrap(),
-            b"v1.0.0"
         );
     }
 }

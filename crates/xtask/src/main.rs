@@ -32,7 +32,8 @@ fn main() -> Result<()> {
         "package-portable" => {
             let tag = flag_value(&args, "--tag").unwrap_or_else(|| "dev".to_string());
             let first_party_only = args.iter().any(|a| a == "--first-party-only");
-            package_portable(&root, &tag, first_party_only)
+            let skip_sidecars = args.iter().any(|a| a == "--skip-sidecars");
+            package_portable(&root, &tag, first_party_only, skip_sidecars)
         }
         "verify-portable-isolation" => {
             let skip_package = args.iter().any(|a| a == "--skip-package");
@@ -55,7 +56,7 @@ fn main() -> Result<()> {
                 "LawnLauncher xtask commands:\n\
                  - cargo xtask ci\n\
                  - cargo xtask build-sidecars\n\
-                 - cargo xtask package-portable --tag <vX.Y.Z> [--first-party-only]\n\
+                 - cargo xtask package-portable --tag <vX.Y.Z> [--first-party-only] [--skip-sidecars]\n\
                  - cargo xtask verify-portable-isolation [--skip-package]\n\
                  - cargo xtask gen-manifest [--staged-dir <dir>] [--check-only]\n\
                  - cargo xtask stage-mod-assets [--source-dir <dir>] [--out-dir <dir>]"
@@ -281,9 +282,16 @@ fn validate_staged_portable_tree(
     Ok(())
 }
 
-fn package_portable(root: &Path, tag: &str, first_party_only: bool) -> Result<()> {
+fn package_portable(
+    root: &Path,
+    tag: &str,
+    first_party_only: bool,
+    skip_sidecars: bool,
+) -> Result<()> {
     verify_production_tauri_hardening(root)?;
-    build_sidecars(root)?;
+    if !skip_sidecars {
+        build_sidecars(root)?;
+    }
 
     // Strict zero-installer portability: build via Tauri v2 CLI with --no-bundle so
     // beforeBuildCommand runs and frontendDist is embedded cleanly into lawnlauncher.exe.
@@ -425,7 +433,7 @@ fn package_portable(root: &Path, tag: &str, first_party_only: bool) -> Result<()
 
 fn verify_portable_isolation(root: &Path, skip_package: bool) -> Result<()> {
     if !skip_package {
-        package_portable(root, "smoke", false)?;
+        package_portable(root, "smoke", false, false)?;
     }
     let wdio_conf = root
         .join("apps")

@@ -15,10 +15,11 @@ sidecars/**/obj/
 *.user
 *.suo
 
-# Portable Runtime State & Build Output (root-anchored so assets/mods/core/ & sidecars/tools/ stay tracked)
+# Portable Runtime State & Build Output (root-anchored)
 /dist/
 /data/
 /mods/
+/assets/mods/
 /tools/
 /profiles/
 /runtime/

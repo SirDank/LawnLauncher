@@ -179,7 +179,6 @@ export interface BootstrapPayload {
   offline_presets: OfflineMapPreset[];
   server_presets: OfflineMapPreset[];
   cypress_server: ManagedServerStatus;
-  rollback_app_available: boolean;
   latest_lkg: LkgSnapshot | null;
   last_session_outcome: LaunchSessionOutcome | null;
   last_launch_error: string | null;
@@ -253,7 +252,6 @@ export interface AppUpdateCheck {
   zip_url: string | null;
   sha256sums_url: string | null;
   release_notes: string | null;
-  rollback_available: boolean;
 }
 
 export function formatBytes(bytes: number): string {

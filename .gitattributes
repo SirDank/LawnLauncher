@@ -9,8 +9,6 @@
 
 # Binary assets
 *.fbmod binary
-assets/mods/core/FreshBloom.fbmod filter=lfs diff=lfs merge=lfs -text
-assets/mods/core/pvz-gw1-graveyard-ops-v1.1.fbmod filter=lfs diff=lfs merge=lfs -text
 *.dll binary
 *.exe binary
 *.zip binary

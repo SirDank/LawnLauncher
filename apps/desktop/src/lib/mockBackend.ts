@@ -636,7 +636,6 @@ function clone<T>(val: T): T {
 
 class MockBackend {
   private appVersion = "1.0.2";
-  private rollbackAppAvailable = false;
   private dinputStaged = false;
   private gameDataDirClean = true;
   private lastSessionOutcome: LaunchSessionOutcome | null = null;
@@ -778,7 +777,6 @@ class MockBackend {
       offline_presets: OFFLINE_PRESETS,
       server_presets: SERVER_PRESETS,
       cypress_server: this.cypressServer,
-      rollback_app_available: this.rollbackAppAvailable,
       latest_lkg: this.lkgByProfile[activeProfile] ?? null,
       last_session_outcome: this.lastSessionOutcome,
       last_launch_error: this.lastLaunchError
@@ -1380,38 +1378,18 @@ class MockBackend {
       sha256sums_url:
         "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.3/SHA256SUMS.txt",
       release_notes:
-        "App-only portable update verifying SHA256SUMS.txt while preserving mods/, profiles/, and data/.",
-      rollback_available: this.rollbackAppAvailable
+        "App-only portable update verifying SHA256SUMS.txt while preserving mods/, profiles/, and data/."
     };
   }
 
   async applyMockAppUpdate(): Promise<string> {
     await delay(400);
-    this.rollbackAppAvailable = true;
     this.appVersion = "1.0.3";
     this.appendLog(
       "lawnlauncher.log",
-      "Applied atomic app-only update to v1.0.3 (backed up *.bak binaries; preserved data/, profiles/, mods/)."
+      "Applied atomic app-only update to v1.0.3 (preserved data/, profiles/, mods/)."
     );
     return this.appVersion;
-  }
-
-  rollbackAppVersion(): string[] {
-    if (!this.rollbackAppAvailable) {
-      throw new Error("No *.bak app rollback backups are available.");
-    }
-    this.appVersion = "1.0.2";
-    this.rollbackAppAvailable = false;
-    this.appendLog(
-      "lawnlauncher.log",
-      "Restored previous launcher binaries from *.bak backups (v1.0.2)."
-    );
-    return [
-      "lawnlauncher.exe",
-      "tools/dinput8.dll",
-      "tools/gw1-frosty-worker.exe",
-      "mods-manifest.json"
-    ];
   }
 
   private appendLog(file: string, line: string) {

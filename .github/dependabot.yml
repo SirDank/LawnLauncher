@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/"
     schedule:
-      interval: "quarterly"
+      interval: "weekly"
       day: "monday"
       time: "09:00"
       timezone: "UTC"
@@ -18,7 +18,7 @@ updates:
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
-      interval: "quarterly"
+      interval: "weekly"
       day: "monday"
       time: "09:00"
       timezone: "UTC"
@@ -33,7 +33,7 @@ updates:
   - package-ecosystem: "nuget"
     directory: "/sidecars/gw1-frosty-worker"
     schedule:
-      interval: "quarterly"
+      interval: "weekly"
       day: "monday"
       time: "09:00"
       timezone: "UTC"
@@ -48,7 +48,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "quarterly"
+      interval: "weekly"
       day: "monday"
       time: "09:00"
       timezone: "UTC"

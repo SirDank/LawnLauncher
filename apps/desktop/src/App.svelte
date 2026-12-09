@@ -158,6 +158,12 @@
               <span class="tabular ml-auto text-[11px] text-[var(--fg-tertiary)]">
                 {launcher.enabledModsInActiveProfile.length}
               </span>
+            {:else if item.id === "settings" && launcher.updateCheck?.update_available}
+              <span
+                class="ml-auto rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[var(--accent-fg)]"
+              >
+                Update
+              </span>
             {/if}
           </button>
         {/each}

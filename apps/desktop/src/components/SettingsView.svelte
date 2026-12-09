@@ -8,7 +8,6 @@
     Monitor,
     Moon,
     RefreshCw,
-    RotateCcw,
     Sun
   } from "@lucide/svelte";
   import { handleRovingKeydown } from "../lib/a11y";
@@ -316,7 +315,7 @@
     </section>
 
     <!-- Section 4: Updates & About -->
-    <section aria-label="Application updates and rollback" class="space-y-2.5">
+    <section aria-label="Application updates" class="space-y-2.5">
       <h2 class="text-[13px] font-semibold text-[var(--fg-primary)]">Updates &amp; About</h2>
 
       <div class="surface-card px-5 py-4">
@@ -356,23 +355,14 @@
             {#if launcher.updateCheck?.update_available}
               <button
                 type="button"
+                disabled={launcher.updatingApp}
                 onclick={() => launcher.applyUpdate()}
                 class="fluent-btn-primary px-3 py-1.5 text-[12px]"
               >
                 <DownloadCloud size={13} />
-                Install Update
+                {launcher.updatingApp ? "Updating…" : "Install Update"}
               </button>
             {/if}
-
-            <button
-              type="button"
-              disabled={!launcher.bootstrap.rollback_app_available}
-              onclick={() => launcher.rollbackApp()}
-              class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
-            >
-              <RotateCcw size={13} />
-              Roll Back
-            </button>
           </div>
         </div>
       </div>

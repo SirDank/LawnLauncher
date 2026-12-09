@@ -104,7 +104,7 @@ Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mod
 - **Warn-Only Guardrails & Automatic Recovery**: Conflicts and Official EA risks surface in a clear modal with **Resolve Automatically** and **Launch Anyway** options (pure static `.fbmod` overlaps stay informational and never block launch). Early crashes (`< 45s` or non-zero exit) offer one-click **Rollback LKG** to your Last Known Good snapshot.
 - **Taskbar Window Lifecycle**: Keeps a standard taskbar window with live game-session monitoring and clean `GAME_DATA_DIR` / proxy exit guards.
 - **Windows 11 Fluent 2 UI & Accessibility**: Native Mica backdrop, `Segoe UI Variable` typography (zero external webfonts), default **Lawn Green** accent with optional live **Windows System** accent sync, roving arrow-key navigation across tabs/radiogroups, and focus-managed dialogs.
-- **Hardened Updates & Private Diagnostics**: Release updates verify HTTPS download URLs and `SHA256SUMS.txt` while streaming directly to disk; exported diagnostics ZIPs redact Windows usernames and configured private server passwords.
+- **Hardened Automatic App Updates & Private Diagnostics**: LawnLauncher checks GitHub Releases silently on startup for newer versions, verifies HTTPS download URLs and `SHA256SUMS.txt` while streaming directly to disk, swaps app binaries in place without touching `mods/` or `data/`, and redacts Windows usernames and private server passwords from exported diagnostics ZIPs.
 
 ---
 
@@ -123,14 +123,6 @@ Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mod
 
 ### Prerequisites
 
-- **Git LFS** _(only needed when staging or publishing Core Pack mods to the rolling `mod-assets` release)_:
-  ```bash
-  git lfs install
-  git clone https://github.com/SirDank/LawnLauncher.git
-  cd LawnLauncher
-  git lfs pull
-  ```
-  > Portable app builds (`cargo xtask package-portable`) do not include `.fbmod` files and do not require Git LFS. Only `cargo xtask stage-mod-assets` and the `Publish Mod Assets` workflow pull LFS objects to upload individual `.fbmod` files to `mod-assets`.
 - **Windows 10/11 (x64)** with:
   - Rust toolchain (`MSRV 1.92`, `rustfmt`, `clippy`, `cargo-nextest`, `cargo-deny`)
   - Node.js `>= 22` & npm
@@ -150,7 +142,6 @@ crates/gw1-assets/        # Manifest sync, resumable SHA-256 mod-assets fetcher,
 crates/xtask/             # CI gate runner (`cargo xtask ci`), lightweight portable ZIP packager, and mod-assets stager
 sidecars/gw1-frosty-worker/ # Headless .NET Framework 4.8 FrostyModExecutor CLI
 sidecars/tools/           # Bundled Win32 tool DLLs (GardenGate, Cypress, Map Loader, CameraTools)
-assets/mods/core/         # Source Core Pack .fbmod files for publishing to the standing `mod-assets` release
 mods-manifest.json        # Authoritative SHA-256 & metadata catalog for mods and tools
 ```
 
@@ -163,8 +154,8 @@ cargo xtask ci
 # Build lightweight portable ZIP (app + Frosty SDK + 4 tool DLLs; zero .fbmod files; <= 150 MiB cap)
 cargo xtask package-portable
 
-# Stage individual static-named .fbmod files + mods-manifest.json for the standing `mod-assets` release
-cargo xtask stage-mod-assets --source-dir assets/mods/core --out-dir dist/mod-assets
+# Stage individual static-named .fbmod files + mods-manifest.json from a local mod folder for manual upload to `mod-assets`
+cargo xtask stage-mod-assets --source-dir path\to\local\mods --out-dir dist/mod-assets
 
 # Build slim first-party-only portable ZIP (for code-signing / lightweight distribution)
 cargo xtask package-portable --first-party-only

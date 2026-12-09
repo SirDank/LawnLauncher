@@ -18,9 +18,9 @@ use commands::{
     get_bootstrap_state, get_cypress_server_status, get_diagnostics, get_log_tail,
     import_local_mod_file, init_shared_state, launch_gw1, open_external_url, refresh_mod_manifest,
     reorder_profile_mods, reset_profile_mods_to_defaults, restart_ea_background_service_uac,
-    rollback_app_version, rollback_lkg_profile, run_panic_vanilla_reset, save_app_config,
-    scan_downloads_for_mods, set_mode_and_profile, shutdown_managed_cypress_server,
-    start_cypress_server, stop_cypress_server, toggle_profile_mod, SharedAppState,
+    rollback_lkg_profile, run_panic_vanilla_reset, save_app_config, scan_downloads_for_mods,
+    set_mode_and_profile, shutdown_managed_cypress_server, start_cypress_server,
+    stop_cypress_server, toggle_profile_mod, SharedAppState,
 };
 use gw1_core::paths::PortablePaths;
 use tauri::Manager;
@@ -81,7 +81,6 @@ fn main() {
             run_panic_vanilla_reset,
             check_app_update,
             apply_app_update,
-            rollback_app_version,
         ])
         .setup(move |app| {
             create_or_show_main_window(app.handle(), &paths)?;

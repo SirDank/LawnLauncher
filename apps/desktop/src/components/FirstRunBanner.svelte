@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AlertTriangle, Download, RefreshCw } from "@lucide/svelte";
+  import { AlertTriangle, Download, DownloadCloud, RefreshCw, X } from "@lucide/svelte";
   import { launcher } from "../lib/state.svelte";
   import { formatBytes } from "../lib/types";
 
@@ -11,6 +11,46 @@
       : 0
   );
 </script>
+
+{#if launcher.updateCheck?.update_available && !launcher.updateBannerDismissed}
+  <section aria-label="App update available" class="surface-card mb-5 px-4 py-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 text-[13px]">
+        <DownloadCloud size={15} class="shrink-0 text-[var(--accent)]" />
+        <div>
+          <span class="font-medium text-[var(--fg-primary)]">
+            LawnLauncher {launcher.updateCheck.latest_version ?? "update"} is available
+          </span>
+          <span class="ml-2 text-[var(--fg-secondary)]">
+            App-only update · <code class="mono text-[11px]">data/</code>,
+            <code class="mono text-[11px]">profiles/</code>, and
+            <code class="mono text-[11px]">mods/</code> stay intact.
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={launcher.updatingApp}
+          onclick={() => launcher.applyUpdate()}
+          class="fluent-btn-primary px-3 py-1 text-[12px]"
+        >
+          <DownloadCloud size={12} />
+          {launcher.updatingApp ? "Updating…" : "Update Now"}
+        </button>
+        <button
+          type="button"
+          onclick={() => (launcher.updateBannerDismissed = true)}
+          aria-label="Dismiss update notification"
+          class="rounded-[4px] p-1 text-[var(--fg-secondary)] transition-colors hover:bg-[var(--hover-subtle)] hover:text-[var(--fg-primary)]"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    </div>
+  </section>
+{/if}
 
 {#if launcher.coreFetchBanner.visible}
   <section aria-label="Core pack sync status" class="surface-card mb-5 px-4 py-3">
