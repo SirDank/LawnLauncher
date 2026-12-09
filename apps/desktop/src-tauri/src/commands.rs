@@ -682,8 +682,7 @@ pub async fn start_cypress_server(
     }
 
     let profile_id = LaunchMode::Cypress.locked_profile_id().to_string();
-    let (enabled_mod_paths, _) =
-        resolve_and_sync_enabled_mods(&app, &state, &profile_id).await?;
+    let (enabled_mod_paths, _) = resolve_and_sync_enabled_mods(&app, &state, &profile_id).await?;
 
     let has_mods = !enabled_mod_paths.is_empty();
     if has_mods {
