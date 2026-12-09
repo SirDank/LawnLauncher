@@ -12,8 +12,12 @@ function matchesForbiddenPattern(name) {
 
 describe("LawnLauncher Portable Isolation Smoke Test", () => {
   it("renders the Fluent 2 UI and writes zero files to %APPDATA% or %LOCALAPPDATA%", async () => {
-    const title = await browser.getTitle();
-    assert.equal(title, "LawnLauncher");
+    await browser.waitUntil(async () => (await browser.getTitle()) === "LawnLauncher", {
+      timeout: 15000,
+      interval: 200,
+      timeoutMsg: "Expected WebView2 document title to become 'LawnLauncher'"
+    });
+    assert.equal(await browser.getTitle(), "LawnLauncher");
 
     const portableRoot = path.resolve(
       process.cwd(),
