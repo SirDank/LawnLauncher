@@ -133,6 +133,13 @@ export async function pickGw1Folder(): Promise<string | null> {
   return "D:\\EA Games\\Plants vs Zombies Garden Warfare";
 }
 
+export async function refreshModManifest(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>("refresh_mod_manifest");
+  }
+  return mockBackend.refreshModManifest();
+}
+
 export async function downloadManifestAsset(
   assetId: string,
   onMockProgress?: (ev: DownloadProgress) => void

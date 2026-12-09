@@ -6,6 +6,7 @@ import {
   autoSortProfileEntries,
   collectAutoSetupAssetIds,
   computeModFilterCounts,
+  countPendingModSyncs,
   filterAndSortMods,
   formatCategoryLabel,
   formatDuration,
@@ -231,22 +232,39 @@ test("offline presets stay on 8 safe Garden Ops maps while server presets cover 
   assert.equal(boot.config.mode_profiles.map.cypress, "private");
 });
 
-test("collectAutoSetupAssetIds skips bundled entries while including staged auto_on_setup assets", () => {
+test("collectAutoSetupAssetIds downloads only missing or SHA-outdated auto_on_setup assets", () => {
   const boot = mockBackend.getBootstrap();
   assert.equal(boot.config.auto_restart_ea_service_uac, false);
   assert.ok(boot.tools.some((t) => t.id === "frosty-gw1-sdk" && t.download_policy === "bundled"));
-
-  // Default 100% bundled setup requires zero remote auto-setup fetches
-  assert.deepEqual(collectAutoSetupAssetIds(boot.mods, boot.tools), []);
-
-  // Synthetic auto_on_setup entries with real SHA-256 hashes are still selected
-  const mods = boot.mods.map((m) =>
-    m.id === "gw1-faster-loading" ? { ...m, installed: false, download_policy: "auto_on_setup" } : m
+  assert.ok(boot.mods.every((m) => m.download_policy === "auto_on_setup"));
+  assert.equal(
+    boot.mods.find((m) => m.id === "gw2-abilities-in-gw1")?.source_relpath,
+    "mods/core/gw2-abilities-in-gw1.fbmod"
   );
+  assert.equal(
+    boot.mods.find((m) => m.id === "pvz-gw1-graveyard-ops")?.source_relpath,
+    "mods/core/pvz-gw1-graveyard-ops.fbmod"
+  );
+
+  // Up-to-date local Core Pack mods require zero downloads
+  assert.deepEqual(collectAutoSetupAssetIds(boot.mods, boot.tools), []);
+  assert.deepEqual(countPendingModSyncs(boot.mods), { missing: 0, outdated: 0, total: 0 });
+
+  // Missing (!installed) and outdated (update_available: true) auto_on_setup mods are both selected
+  const mods = boot.mods.map((m) => {
+    if (m.id === "gw1-faster-loading") return { ...m, installed: false, update_available: false };
+    if (m.id === "fresh-bloom") return { ...m, installed: true, update_available: true };
+    return m;
+  });
   const tools = boot.tools.map((t) =>
     t.id === "gardengate-gw1" ? { ...t, installed: false, download_policy: "auto_on_setup" } : t
   );
-  assert.deepEqual(collectAutoSetupAssetIds(mods, tools), ["gardengate-gw1", "gw1-faster-loading"]);
+  assert.deepEqual(collectAutoSetupAssetIds(mods, tools), [
+    "gardengate-gw1",
+    "gw1-faster-loading",
+    "fresh-bloom"
+  ]);
+  assert.deepEqual(countPendingModSyncs(mods), { missing: 1, outdated: 1, total: 2 });
 });
 
 test("managed Cypress dedicated server starts and stops cleanly in mockBackend", async () => {

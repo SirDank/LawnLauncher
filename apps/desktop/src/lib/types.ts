@@ -36,6 +36,7 @@ export interface ModRecord {
   sha256: string;
   download_policy: string;
   installed: boolean;
+  update_available?: boolean;
   local_import: boolean;
   opt_in_mutator: boolean;
   description: string;

@@ -8,6 +8,7 @@
     Download,
     ExternalLink,
     FolderSearch,
+    RefreshCw,
     RotateCcw,
     Search,
     Upload,
@@ -232,6 +233,23 @@
       <div class="flex flex-wrap items-center gap-2">
         <button
           type="button"
+          disabled={launcher.syncingMods || launcher.coreFetchBanner.running}
+          onclick={() => launcher.syncCoreMods()}
+          title="Check mod-assets for missing or updated Core Pack mods (SHA-256 delta sync)"
+          class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
+        >
+          <RefreshCw size={13} class={launcher.syncingMods ? "animate-spin" : ""} />
+          {#if launcher.syncingMods}
+            Syncing…
+          {:else if launcher.pendingModSyncs.total > 0}
+            Sync Mods ({launcher.pendingModSyncs.total})
+          {:else}
+            Sync Mods
+          {/if}
+        </button>
+
+        <button
+          type="button"
           disabled={!launcher.editingProfile || launcher.resettingDefaults}
           onclick={() => launcher.resetEditingProfileToDefaults()}
           title="Restore default mod selection and load order for this preset"
@@ -390,7 +408,13 @@
               launcher.bootstrap.mods
             )}
             {@const canToggle =
-              row.enabled || row.mod.installed || row.mod.download_policy === "on_enable"}
+              row.enabled ||
+              row.mod.installed ||
+              row.mod.download_policy === "auto_on_setup" ||
+              row.mod.download_policy === "on_enable"}
+            {@const canDirectFetch =
+              row.mod.download_policy === "auto_on_setup" ||
+              row.mod.download_policy === "on_enable"}
             <li
               class="px-4 py-3 transition-colors duration-150 {row.enabled
                 ? 'bg-[var(--bg-accent-subtle)]/35 hover:bg-[var(--bg-accent-subtle)]/65'
@@ -408,7 +432,9 @@
                     title={canToggle
                       ? row.enabled
                         ? "Disable mod"
-                        : "Enable mod"
+                        : row.mod.installed
+                          ? "Enable mod"
+                          : "Download from mod-assets and enable mod"
                       : `Get on ${sourceLabel} first, then drop or scan to enable`}
                     ontoggle={() => launcher.toggleMod(row.mod, !row.enabled)}
                   />
@@ -436,12 +462,17 @@
                       {row.mod.description}
                     </p>
 
-                    {#if (row.mod.installed && row.mod.local_import) || !row.mod.installed || row.mod.opt_in_mutator || row.mod.guardrails.warn_in_modes.includes("official_ea") || conflictNames.length > 0}
+                    {#if (row.mod.installed && row.mod.local_import) || !row.mod.installed || row.mod.update_available || row.mod.opt_in_mutator || row.mod.guardrails.warn_in_modes.includes("official_ea") || conflictNames.length > 0}
                       <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
                         {#if row.mod.installed && row.mod.local_import}
                           <span class="inline-flex items-center gap-1 text-[var(--status-nominal)]">
                             <CheckCircle2 size={11} />
                             Local import
+                          </span>
+                        {:else if row.mod.installed && row.mod.update_available}
+                          <span class="inline-flex items-center gap-1 text-[var(--accent)]">
+                            <RefreshCw size={11} />
+                            Update available (SHA-256 changed)
                           </span>
                         {:else if !row.mod.installed && !externalHeavy && row.mod.download_policy === "bundled"}
                           <span class="inline-flex items-center gap-1 text-[var(--fg-secondary)]">
@@ -451,7 +482,7 @@
                         {:else if !row.mod.installed && !externalHeavy}
                           <span class="inline-flex items-center gap-1 text-[var(--accent)]">
                             <Download size={11} />
-                            Downloads when enabled
+                            Not downloaded · Syncs from mod-assets
                           </span>
                         {/if}
 
@@ -479,9 +510,19 @@
                   </div>
                 </div>
 
-                <!-- Right: External Link or Reorder Controls -->
+                <!-- Right: Direct Sync, External Link, or Reorder Controls -->
                 <div class="flex shrink-0 items-center gap-1.5 pt-0.5">
-                  {#if !row.mod.installed && row.mod.external_url}
+                  {#if canDirectFetch && (!row.mod.installed || row.mod.update_available)}
+                    <button
+                      type="button"
+                      disabled={Boolean(dl) || launcher.coreFetchBanner.running}
+                      onclick={() => launcher.downloadOrUpdateMod(row.mod)}
+                      class="fluent-btn px-2.5 py-1 text-[12px] font-medium"
+                    >
+                      <Download size={12} class="text-[var(--accent)]" />
+                      {row.mod.installed ? "Update" : "Download"}
+                    </button>
+                  {:else if !row.mod.installed && row.mod.external_url}
                     <a
                       href={row.mod.external_url}
                       target="_blank"

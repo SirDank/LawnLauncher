@@ -255,8 +255,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/GW1_fasterloadingtimes.fbmod",
     size_bytes: 43541,
     sha256: "f8d8efcc0cf9123764360cf0ec4ebd8af5c554faef0a61335b90a2b5d5b82adf",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description:
@@ -282,8 +283,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/PrivatePlayGW1.fbmod",
     size_bytes: 1721131,
     sha256: "e2a8b49890ac3f835da690978fc432aaced9c19f8499e1a4250f9cf63ec193e0",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description:
@@ -310,8 +312,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/global-matchmaking.fbmod",
     size_bytes: 7102,
     sha256: "b8321a1ee6ae1fa2f14596990cb35cff3400d4697053cac75bef1c84e8d7cad8",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description:
@@ -337,8 +340,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/pvz-gw1-night-maps.fbmod",
     size_bytes: 8428878,
     sha256: "dc2a8e979393ffec95492f33fe94ad69f1b421691942b4ff3b4fe641f9c6e1fe",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description: "Switches supported Garden Ops co-op maps to atmospheric night weather presets.",
@@ -363,8 +367,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/gestures-without-restriction.fbmod",
     size_bytes: 2340336,
     sha256: "1615200acd5f89f72e1e1a532cae0b1be944398f7463545d8424173e8c944653",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description: "Unlocks full camera rotation during character gestures to match GW2 behavior.",
@@ -386,11 +391,12 @@ const INITIAL_MODS: ModRecord[] = [
     category: "gameplay",
     format: "fbmod",
     fbmod_version: 5,
-    source_relpath: "mods/core/gw2-abilities-in-gw1-v3.fbmod",
+    source_relpath: "mods/core/gw2-abilities-in-gw1.fbmod",
     size_bytes: 8458690,
     sha256: "d2760ebd5392f07fa195e7ba2b46eef10a67cac508e710fd6ac9983ed4c9ca5e",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description: "Adds Dark Bean Bomb, Dark Garlic Drone, and Heal Beam of Science to GW1.",
@@ -418,8 +424,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/performance-lighting.fbmod",
     size_bytes: 282898,
     sha256: "11f81e2ef8b2ae3d1c197735aed1c1a8bd90c3b6ffd82f46813f2d2379b4df30",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description:
@@ -445,8 +452,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/did-my-mods-load.fbmod",
     size_bytes: 46832,
     sha256: "5e14a9f797b997601a9435ac78c50728aeaa1a407a9b55a70820fdabc07e9a3d",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description:
@@ -472,8 +480,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/ultrawide-hud-fix.fbmod",
     size_bytes: 34522,
     sha256: "ae5d54ddc577ae35525591a53ef9f617ce0593dc84bd4da80025a015d8fa1965",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description: "Centers and rescales GW1 HUD anchors cleanly for 21:9 and 32:9 monitors.",
@@ -498,8 +507,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/debug-menu.fbmod",
     size_bytes: 78835,
     sha256: "fcb391d149b3109a1438c92a02a60d797b9f082a3296b46c456c7b65c11be3ca",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: true,
     description: "Opt-in cheat/unlocker utility accessed via More -> Options / Pause -> Options.",
@@ -525,8 +535,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/unlock-all-achievements.fbmod",
     size_bytes: 185089,
     sha256: "7a126de035aaf6e171b4dcd7bb250fa6aa5dc5e9f87adce1c3ae2200a105e5da",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description:
@@ -553,8 +564,9 @@ const INITIAL_MODS: ModRecord[] = [
     source_relpath: "mods/core/FreshBloom.fbmod",
     size_bytes: 186272419,
     sha256: "f6da334a9ddd0d30c9162c1b96688c179c3cd709e7495e76ae7ebf33d54b986f",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description: "Native Frosty visual and lighting overhaul with no ReShade required.",
@@ -576,11 +588,12 @@ const INITIAL_MODS: ModRecord[] = [
     category: "gamemode",
     format: "fbmod",
     fbmod_version: 5,
-    source_relpath: "mods/core/pvz-gw1-graveyard-ops-v1.1.fbmod",
+    source_relpath: "mods/core/pvz-gw1-graveyard-ops.fbmod",
     size_bytes: 195889412,
     sha256: "27f515717e95c3ca1d16b325fd59adc0302b8f321cb13a761de0d68661dbcbe6",
-    download_policy: "bundled",
+    download_policy: "auto_on_setup",
     installed: true,
+    update_available: false,
     local_import: false,
     opt_in_mutator: false,
     description: "Recreates GW2 Graveyard Ops inside GW1.",
@@ -722,7 +735,7 @@ class MockBackend {
       "[2026-12-07T10:01:02Z] INFO  Clean boot — no interrupted data\\session_guard.json sentinel found",
       "[2026-12-07T10:01:03Z] INFO  Discovered PVZ.Main_Win64_Retail.exe via EA / Origin Uninstall Registry",
       "[2026-12-07T10:01:03Z] INFO  Verified x64 VC++ Redistributables (vcruntime140.dll, msvcp140.dll)",
-      "[2026-12-07T10:01:04Z] INFO  Synced 13 bundled Core Pack GW1 mods from mods-manifest.json (100% SHA-256 verified)"
+      "[2026-12-07T10:01:04Z] INFO  Synced 13 Core Pack GW1 mods against mod-assets manifest (100% SHA-256 verified)"
     ],
     "frosty-worker.log": [
       '[2026-12-07T10:01:05Z] {"event":"self_test","stage":"ready","percent":100,"ok":true,"worker_version":"1.0.0-net48"}'
@@ -869,6 +882,7 @@ class MockBackend {
     const matchedCurated = matchCuratedModByFilename(file.name, this.mods);
     if (matchedCurated) {
       matchedCurated.installed = true;
+      matchedCurated.update_available = false;
       if (file.size > 0 && matchedCurated.size_bytes === 0) {
         matchedCurated.size_bytes = file.size;
       }
@@ -894,6 +908,7 @@ class MockBackend {
       sha256: "local-import-verified",
       download_policy: "local",
       installed: true,
+      update_available: false,
       local_import: true,
       opt_in_mutator: false,
       description: `Imported locally from ${file.name} (${ext === "fbmod" ? `native Rust .fbmod v${fbmodVersion}` : `${ext.toUpperCase()} archive`}).`,
@@ -937,6 +952,15 @@ class MockBackend {
     return [clone(candidate)];
   }
 
+  async refreshModManifest(): Promise<boolean> {
+    await delay(180);
+    this.appendLog(
+      "lawnlauncher.log",
+      "Checked rolling mod-assets manifest — all 13 Core Pack SHA-256 digests are up to date."
+    );
+    return false;
+  }
+
   async downloadAsset(assetId: string, onProgress: (ev: DownloadProgress) => void): Promise<void> {
     const mod = this.mods.find((m) => m.id === assetId);
     const tool = this.tools.find((t) => t.id === assetId);
@@ -957,6 +981,7 @@ class MockBackend {
 
     if (mod) {
       mod.installed = true;
+      mod.update_available = false;
       this.appendLog(
         "lawnlauncher.log",
         `Downloaded and SHA-256 verified ${filename} from mod-assets release`

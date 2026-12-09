@@ -2,7 +2,7 @@
 
 **Portable desktop launcher and Frosty mod manager for _Plants vs. Zombies: Garden Warfare 1_ (`PVZ.Main_Win64_Retail.exe`).**
 
-Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headless `.NET Framework 4.8` Frosty `ModData` worker. Ships as a single portable Windows 10/11 ZIP with all 13 curated Core Pack `.fbmod` mods, 4 native GW1 tool DLLs, and zero installer footprint.
+Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headless `.NET Framework 4.8` Frosty `ModData` worker. Ships as a lightweight portable Windows 10/11 ZIP with the Frosty SDK and 4 native GW1 tool DLLs bundled, while the 13 curated Core Pack `.fbmod` mods sync automatically on demand from the rolling `mod-assets` release with SHA-256 verification.
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2ea043.svg)](LICENSE) · [Changelog](CHANGELOG.md)
 
@@ -27,7 +27,7 @@ Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headles
       <img src="assets/screenshots/play-cypress-server.png" alt="LawnLauncher Cypress Managed Dedicated Server view" />
     </td>
     <td width="50%">
-      <strong>Mods Library (13 Bundled Core Pack Mods)</strong><br />
+      <strong>Mods Library (13 Curated Core Pack Mods)</strong><br />
       <img src="assets/screenshots/mods-library.png" alt="LawnLauncher Mods Library view" />
     </td>
   </tr>
@@ -56,38 +56,38 @@ LawnLauncher supports all four ways to play **Garden Warfare 1** cleanly from on
 
 ---
 
-## Bundled Core Pack & Native Tools
+## Curated Core Pack & Native Tools
 
-Every full portable release bundles **13 curated `.fbmod` mods** (verified v4/v5 headers + SHA-256 digests) and **4 native Win32 tool DLLs** offline — no external account or runtime download required. Additional `.fbmod`, `.zip`, `.rar`, or `.7z` archives can be imported anytime via drag-and-drop or **Scan Downloads**.
+Portable releases bundle the **Frosty GW1 SDK** and **4 native Win32 tool DLLs** offline while keeping the app ZIP lightweight (`< 150 MiB`). The **13 curated Core Pack `.fbmod` mods** are hosted individually (not zipped) with static filenames on the standing [`mod-assets`](https://github.com/SirDank/LawnLauncher/releases/tag/mod-assets) release: LawnLauncher downloads a mod only when it is missing locally or when its local SHA-256 digest differs from `mods-manifest.json`, so app updates never require re-downloading mods. Additional `.fbmod`, `.zip`, `.rar`, or `.7z` archives can be imported anytime via drag-and-drop or **Scan Downloads**.
 
 ### Default Mod Presets
 
-Both presets support one-click **Reset Defaults** and **Auto-Sort** in the Mods tab. Existing databases from earlier 4-preset builds migrate automatically into **Official** and **Private** on startup.
+Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mods** in the Mods tab. Existing databases from earlier 4-preset builds migrate automatically into **Official** and **Private** on startup.
 
 | Preset | Launch Modes | Default Enabled Mods |
 | --- | --- | --- |
 | **Official** (`official-safe`) | Official EA (Modded) | **3 mods**: `GW1 Faster Loading Times`, `Global Matchmaking`, `Fresh-Bloom Remastered` |
 | **Private** (`private`) | Offline AI, GardenGate, Cypress (shares `ModData\private`) | **6 conflict-free mods**: `GW1 Faster Loading Times`, `Gestures Without Restriction`, `GW1 PrivatePlay (with AI)`, `Fresh-Bloom Remastered`, `Unlock All Achievements`, `Did My Mods Load` |
 
-### All 13 Bundled Core Pack Mods
+### All 13 Curated Core Pack Mods (`mod-assets` Rolling Release)
 
-> **Why `GW2 Abilities in GW1` and `PvZ GW1 - Graveyard Ops` default OFF**: Both mods remain bundled in the Core Pack, but they overlap with `GW1 PrivatePlay (with AI)` across shared Peashooter/Scientist kits, NetworkRegistry bundles, and 56 AI/actor EBX assets. Combining them causes a Frostbite `Server::update` crash (`0xc0000005`) shortly after level load; disable `GW1 PrivatePlay (with AI)` first if you want to play either mod.
+> **Why `GW2 Abilities in GW1` and `PvZ GW1 - Graveyard Ops` default OFF**: Both mods are available in the Core Pack, but they overlap with `GW1 PrivatePlay (with AI)` across shared Peashooter/Scientist kits, NetworkRegistry bundles, and 56 AI/actor EBX assets. Combining them causes a Frostbite `Server::update` crash (`0xc0000005`) shortly after level load; disable `GW1 PrivatePlay (with AI)` first if you want to play either mod.
 
-| Mod | Version | Category | Size | Official | Private |
+| Mod | Static Asset Filename | Category | Size | Official | Private |
 | --- | --- | --- | ---: | :---: | :---: |
-| **GW1 Faster Loading Times** | `1.0` | QoL | 42.5 KB | ON | ON |
-| **Global Matchmaking** | `1.0` | QoL | 6.9 KB | ON | Off |
-| **Gestures Without Restriction** | `1.0` | QoL | 2.2 MB | Off | ON |
-| **GW1 PrivatePlay (with AI)** | `1.1` | Gamemode | 1.6 MB | Off | ON |
-| **Fresh-Bloom Remastered** _(Git LFS)_ | `1.0.4` | Visuals | 177.6 MB | ON | ON |
-| **Unlock All Achievements** | `1.0` | Utility | 180.8 KB | Off _(warned)_ | ON |
-| **Did My Mods Load** | `1.0` | Diagnostic | 45.7 KB | Off | ON |
-| **GW2 Abilities in GW1** | `3.0` | Gameplay | 8.1 MB | Off _(MP-Lock)_ | Off _(conflicts w/ PrivatePlay)_ |
-| **PvZ GW1 - Graveyard Ops** _(Git LFS)_ | `1.1` | Gamemode | 186.8 MB | Off | Off _(conflicts w/ PrivatePlay)_ |
-| **PvZ GW1 - Night Maps** | `1.0` | Visuals | 8.0 MB | Off | Off |
-| **Performance Lighting** | `1.0` | Visuals | 276.3 KB | Off | Off |
-| **Ultrawide HUD Fix** | `1.0` | QoL | 33.7 KB | Off | Off |
-| **Debug Menu** | `1.0` | Utility | 77.0 KB | Off | Off |
+| **GW1 Faster Loading Times** | `GW1_fasterloadingtimes.fbmod` | QoL | 42.5 KB | ON | ON |
+| **Global Matchmaking** | `global-matchmaking.fbmod` | QoL | 6.9 KB | ON | Off |
+| **Gestures Without Restriction** | `gestures-without-restriction.fbmod` | QoL | 2.2 MB | Off | ON |
+| **GW1 PrivatePlay (with AI)** | `PrivatePlayGW1.fbmod` | Gamemode | 1.6 MB | Off | ON |
+| **Fresh-Bloom Remastered** | `FreshBloom.fbmod` | Visuals | 177.6 MB | ON | ON |
+| **Unlock All Achievements** | `unlock-all-achievements.fbmod` | Utility | 180.8 KB | Off _(warned)_ | ON |
+| **Did My Mods Load** | `did-my-mods-load.fbmod` | Diagnostic | 45.7 KB | Off | ON |
+| **GW2 Abilities in GW1** | `gw2-abilities-in-gw1.fbmod` | Gameplay | 8.1 MB | Off _(MP-Lock)_ | Off _(conflicts w/ PrivatePlay)_ |
+| **PvZ GW1 - Graveyard Ops** | `pvz-gw1-graveyard-ops.fbmod` | Gamemode | 186.8 MB | Off | Off _(conflicts w/ PrivatePlay)_ |
+| **PvZ GW1 - Night Maps** | `pvz-gw1-night-maps.fbmod` | Visuals | 8.0 MB | Off | Off |
+| **Performance Lighting** | `performance-lighting.fbmod` | Visuals | 276.3 KB | Off | Off |
+| **Ultrawide HUD Fix** | `ultrawide-hud-fix.fbmod` | QoL | 33.7 KB | Off | Off |
+| **Debug Menu** | `debug-menu.fbmod` | Utility | 77.0 KB | Off | Off |
 
 ### Bundled Sidecars & Tool DLLs
 
@@ -123,14 +123,14 @@ Both presets support one-click **Reset Defaults** and **Auto-Sort** in the Mods 
 
 ### Prerequisites
 
-- **Git LFS** _(required for the 2 large bundled Core Pack mods)_:
+- **Git LFS** _(only needed when staging or publishing Core Pack mods to the rolling `mod-assets` release)_:
   ```bash
   git lfs install
   git clone https://github.com/SirDank/LawnLauncher.git
   cd LawnLauncher
   git lfs pull
   ```
-  > The two heavy bundled mods (`assets/mods/core/FreshBloom.fbmod` and `assets/mods/core/pvz-gw1-graveyard-ops-v1.1.fbmod`) are tracked via Git LFS. Run `git lfs pull` before building a portable ZIP or verifying asset hashes.
+  > Portable app builds (`cargo xtask package-portable`) do not include `.fbmod` files and do not require Git LFS. Only `cargo xtask stage-mod-assets` and the `Publish Mod Assets` workflow pull LFS objects to upload individual `.fbmod` files to `mod-assets`.
 - **Windows 10/11 (x64)** with:
   - Rust toolchain (`MSRV 1.92`, `rustfmt`, `clippy`, `cargo-nextest`, `cargo-deny`)
   - Node.js `>= 22` & npm
@@ -146,11 +146,11 @@ crates/gw1-fbmod/         # Pure-Rust .fbmod v4/v5 binary header parser & overla
 crates/gw1-frosty-bridge/ # Frosty sidecar orchestration, NTFS hardlinks/leaf junctions, ModData safety
 crates/gw1-dinput8-proxy/ # Custom dinput8.dll proxy (6 exports, SHA-256 check, GardenGate XOR Cypress)
 crates/gw1-launcher/      # 4 launch modes, 8 offline + 18 server presets, session guard, managed Cypress server
-crates/gw1-assets/        # Manifest verification, bundled asset sync, archive importer, atomic self-updater
-crates/xtask/             # CI gate runner (`cargo xtask ci`) and portable ZIP packager
+crates/gw1-assets/        # Manifest sync, resumable SHA-256 mod-assets fetcher, archive importer, atomic self-updater
+crates/xtask/             # CI gate runner (`cargo xtask ci`), lightweight portable ZIP packager, and mod-assets stager
 sidecars/gw1-frosty-worker/ # Headless .NET Framework 4.8 FrostyModExecutor CLI
 sidecars/tools/           # Bundled Win32 tool DLLs (GardenGate, Cypress, Map Loader, CameraTools)
-assets/mods/core/         # 13 bundled Core Pack .fbmod files (2 largest tracked via Git LFS)
+assets/mods/core/         # Source Core Pack .fbmod files for publishing to the standing `mod-assets` release
 mods-manifest.json        # Authoritative SHA-256 & metadata catalog for mods and tools
 ```
 
@@ -160,8 +160,11 @@ mods-manifest.json        # Authoritative SHA-256 & metadata catalog for mods an
 # Run full Windows CI suite (rustfmt, clippy, cargo-deny, eslint, svelte-check, npm test, vite build, nextest, sidecars)
 cargo xtask ci
 
-# Build full portable ZIP (includes 13 bundled Core Pack mods + 4 tool DLLs + Frosty SDK; <= 850 MiB cap)
+# Build lightweight portable ZIP (app + Frosty SDK + 4 tool DLLs; zero .fbmod files; <= 150 MiB cap)
 cargo xtask package-portable
+
+# Stage individual static-named .fbmod files + mods-manifest.json for the standing `mod-assets` release
+cargo xtask stage-mod-assets --source-dir assets/mods/core --out-dir dist/mod-assets
 
 # Build slim first-party-only portable ZIP (for code-signing / lightweight distribution)
 cargo xtask package-portable --first-party-only

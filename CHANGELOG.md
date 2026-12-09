@@ -15,6 +15,11 @@ All notable changes to **LawnLauncher** are documented in this file.
 - **Accessibility**: Added roving arrow-key navigation for tabs and radio groups, proper ARIA roles/labels, and focus management across modals.
 - **Refreshed Documentation & Screenshots**: Updated README screenshots, button labels, and preset summaries to match the 2-preset (**Official** / **Private**) architecture and 13 bundled Core Pack mods.
 
+### Mod Delivery & Lightweight Portable Releases
+- **Decoupled Rolling `mod-assets` Release**: Portable release ZIPs and CI build artifacts no longer bundle `.fbmod` files (`<= 150 MiB` cap enforced in `xtask`), keeping app updates lightweight and preserving local `mods/` across updates.
+- **Static Filenames & SHA-256 Delta Auto-Sync**: Standardized all 13 Core Pack mods onto static, version-free filenames (`gw2-abilities-in-gw1.fbmod`, `pvz-gw1-graveyard-ops.fbmod`, etc.) hosted individually (unpacked) on the standing `mod-assets` release alongside `mods-manifest.json`. LawnLauncher checks local SHA-256 digests on startup and via the new **Sync Mods** button, downloading only missing or outdated mods and migrating legacy filenames in-place.
+- **Publishing Tooling**: Added `cargo xtask stage-mod-assets` (with Git LFS pointer detection and legacy filename mapping) and updated the `Publish Mod Assets` workflow to upload unpacked static-named `.fbmod` files and `mods-manifest.json`.
+
 ### Build & Tooling
 - **Version Sync**: Aligned workspace Rust crates, `Cargo.lock`, Tauri config, desktop frontend, and `.NET 4.8` Frosty worker metadata to `1.0.1`.
 - **Engineering Skills**: Added focused repository skills under `.agents/plugins/lawnlauncher/skills/` covering Rust/Tauri/Windows security audits, Fluent 2 UI craft, and release quality gates.

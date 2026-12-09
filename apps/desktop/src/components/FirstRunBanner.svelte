@@ -1,7 +1,7 @@
 <script lang="ts">
   import { AlertTriangle, Download, RefreshCw } from "@lucide/svelte";
-  import { collectAutoSetupAssetIds } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
+  import { formatBytes } from "../lib/types";
 
   const progressPct = $derived(
     launcher.coreFetchBanner.totalCount > 0
@@ -10,36 +10,32 @@
         )
       : 0
   );
-
-  function retryFetch() {
-    if (!launcher.bootstrap) return;
-    const missing = collectAutoSetupAssetIds(launcher.bootstrap.mods, launcher.bootstrap.tools);
-    if (missing.length > 0) {
-      launcher.runCoreAssetBackgroundFetch(missing);
-    }
-  }
 </script>
 
 {#if launcher.coreFetchBanner.visible}
-  <section aria-label="Core pack verification status" class="surface-card mb-5 px-4 py-3">
+  <section aria-label="Core pack sync status" class="surface-card mb-5 px-4 py-3">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 text-[13px]">
         {#if launcher.coreFetchBanner.error}
           <AlertTriangle size={15} class="shrink-0 text-[var(--status-warning)]" />
           <div>
-            <span class="font-medium text-[var(--fg-primary)]">Core pack verification paused</span>
+            <span class="font-medium text-[var(--fg-primary)]">Core Pack sync paused</span>
             <span class="ml-2 text-[var(--fg-secondary)]">{launcher.coreFetchBanner.error}</span>
           </div>
         {:else}
           <Download size={15} class="shrink-0 text-[var(--accent)]" />
           <div>
             <span class="font-medium text-[var(--fg-primary)]">
-              Verifying core mods and runtime tools
+              Syncing Core Pack mods from mod-assets
             </span>
             <span class="tabular ml-2 text-[var(--fg-secondary)]">
               {launcher.coreFetchBanner.completedCount}/{launcher.coreFetchBanner.totalCount}
               {#if launcher.coreFetchBanner.currentFile}
                 · {launcher.coreFetchBanner.currentFile}
+              {/if}
+              {#if launcher.coreFetchBanner.currentTotalBytes > 0}
+                ({formatBytes(launcher.coreFetchBanner.currentBytes)} /
+                {formatBytes(launcher.coreFetchBanner.currentTotalBytes)})
               {/if}
             </span>
           </div>
@@ -49,7 +45,7 @@
       {#if launcher.coreFetchBanner.error}
         <button
           type="button"
-          onclick={retryFetch}
+          onclick={() => launcher.syncCoreMods()}
           class="fluent-btn px-3 py-1 text-[12px] font-medium"
         >
           <RefreshCw size={12} />
@@ -63,7 +59,7 @@
     {#if !launcher.coreFetchBanner.error}
       <div
         role="progressbar"
-        aria-label="Core asset verification progress"
+        aria-label="Core Pack mod sync progress"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progressPct}

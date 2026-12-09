@@ -11,7 +11,7 @@ use gw1_assets::importer::{
     commit_inspected_mods, extract_and_inspect_mod_source, find_curated_download_candidates,
     resolve_user_downloads_dir, InspectedExtractedMod,
 };
-use gw1_assets::manifest::ModsManifest;
+use gw1_assets::manifest::{ModsManifest, STANDING_MOD_ASSETS_BASE_URL};
 use gw1_assets::updater::{
     check_github_app_update, download_update_zip_streaming, has_app_rollback_backups,
     stage_app_update_zip, validate_github_release_asset_url, verify_zip_against_sha256sums,
@@ -22,7 +22,7 @@ use gw1_core::db::StateStore;
 use gw1_core::guardrails::evaluate_guardrails;
 use gw1_core::models::{
     GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ModeProfileBindings,
-    ServerRole, ToolStatusRecord,
+    ServerRole, ToolStatusRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID,
 };
 use gw1_core::paths::PortablePaths;
 use gw1_frosty_bridge::{compile_profile_moddata, FrostyProgressEvent};
@@ -373,12 +373,37 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn refresh_mod_manifest(state: State<'_, SharedAppState>) -> Result<bool, String> {
+    let (base_url, prev_revision) = if state.paths.manifest_path.is_file() {
+        match ModsManifest::load(&state.paths.manifest_path) {
+            Ok(local) => (local.assets_release_base_url, Some(local.manifest_revision)),
+            Err(_) => (STANDING_MOD_ASSETS_BASE_URL.to_string(), None),
+        }
+    } else {
+        (STANDING_MOD_ASSETS_BASE_URL.to_string(), None)
+    };
+
+    // Never hold MutexGuard<StateStore> across .await
+    let remote = ModsManifest::fetch_remote_manifest(&state.http, &base_url)
+        .await
+        .map_err(map_err)?;
+    remote
+        .save_atomic(&state.paths.manifest_path)
+        .map_err(map_err)?;
+
+    let store = state.store.lock().map_err(map_err)?;
+    remote.sync_to_store(&state.paths, &store).map_err(map_err)?;
+    Ok(prev_revision.as_deref() != Some(remote.manifest_revision.as_str()))
+}
+
+#[tauri::command]
 pub async fn download_manifest_asset(
     app: AppHandle,
     state: State<'_, SharedAppState>,
     asset_id: String,
 ) -> Result<(), String> {
     let manifest = ModsManifest::load(&state.paths.manifest_path).map_err(map_err)?;
+    let mut updated_mod = false;
     if let Some(tool) = manifest.tools.iter().find(|t| t.id == asset_id) {
         let url = manifest.asset_url(&tool.asset_filename);
         let is_zip = tool.asset_filename.to_ascii_lowercase().ends_with(".zip");
@@ -422,13 +447,16 @@ pub async fn download_manifest_asset(
             .map_err(map_err)?;
         }
     } else if let Some(m) = manifest.mods.iter().find(|m| m.id == asset_id) {
-        // Require at least 2x asset size free disk space before downloading Tier 2 Heavy mods
-        if m.tier.eq_ignore_ascii_case("heavy") && m.size_bytes > 0 {
-            check_free_disk_space_2x(&state.paths.mods_heavy_dir, &m.asset_filename, m.size_bytes)
+        let dest = state.paths.root.join(&m.install_relpath);
+        // Require at least 2x asset size free disk space before downloading large mods (>= 50 MiB or heavy)
+        if m.size_bytes >= 50 * 1024 * 1024
+            || (m.tier.eq_ignore_ascii_case("heavy") && m.size_bytes > 0)
+        {
+            let target_dir = dest.parent().unwrap_or(&state.paths.mods_core_dir);
+            check_free_disk_space_2x(target_dir, &m.asset_filename, m.size_bytes)
                 .map_err(map_err)?;
         }
         let url = manifest.asset_url(&m.asset_filename);
-        let dest = state.paths.root.join(&m.install_relpath);
         download_verified_asset(
             &state.http,
             &asset_id,
@@ -441,6 +469,7 @@ pub async fn download_manifest_asset(
         )
         .await
         .map_err(map_err)?;
+        updated_mod = true;
     } else {
         return Err(format!(
             "asset '{asset_id}' not found in mods-manifest.json"
@@ -451,6 +480,10 @@ pub async fn download_manifest_asset(
     manifest
         .sync_to_store(&state.paths, &store)
         .map_err(map_err)?;
+    if updated_mod {
+        let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
+        let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+    }
     Ok(())
 }
 
@@ -657,7 +690,7 @@ pub async fn launch_gw1(
             && (cfg.active_mode != LaunchMode::OfficialEa || cfg.official_ea_modded)
         {
             return Err(format!(
-                "Enabled mod file(s) missing from portable folder: {}. Import them or disable them before launching.",
+                "Enabled mod file(s) missing from portable folder: {}. Click Sync Mods in the Mods tab to download them from the mod-assets release, or disable them before launching.",
                 missing_names.join(", ")
             ));
         }

@@ -96,6 +96,8 @@ pub struct ModRecord {
     pub sha256: String,
     pub download_policy: String,
     pub installed: bool,
+    #[serde(default)]
+    pub update_available: bool,
     pub local_import: bool,
     pub opt_in_mutator: bool,
     pub description: String,

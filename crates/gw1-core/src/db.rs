@@ -66,6 +66,7 @@ impl StateStore {
                 sha256 TEXT NOT NULL,
                 download_policy TEXT NOT NULL,
                 installed INTEGER NOT NULL DEFAULT 0,
+                update_available INTEGER NOT NULL DEFAULT 0,
                 local_import INTEGER NOT NULL DEFAULT 0,
                 opt_in_mutator INTEGER NOT NULL DEFAULT 0,
                 description TEXT NOT NULL DEFAULT '',
@@ -106,10 +107,14 @@ impl StateStore {
             );
             "#,
         )?;
-        // Idempotent migration for existing portable SQLite databases created before external_url
+        // Idempotent migrations for existing portable SQLite databases
         let _ = self
             .conn
             .execute("ALTER TABLE mods ADD COLUMN external_url TEXT", []);
+        let _ = self.conn.execute(
+            "ALTER TABLE mods ADD COLUMN update_available INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
         Ok(())
     }
 
@@ -205,9 +210,9 @@ impl StateStore {
             r#"
             INSERT INTO mods (
                 id, name, version, tier, category, format, fbmod_version, source_relpath,
-                size_bytes, sha256, download_policy, installed, local_import, opt_in_mutator,
-                description, external_url, guardrails_json, touched_assets_json
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                size_bytes, sha256, download_policy, installed, update_available, local_import,
+                opt_in_mutator, description, external_url, guardrails_json, touched_assets_json
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
             ON CONFLICT(id) DO UPDATE SET
                 name = excluded.name,
                 version = excluded.version,
@@ -226,6 +231,7 @@ impl StateStore {
                 END,
                 download_policy = excluded.download_policy,
                 installed = excluded.installed,
+                update_available = excluded.update_available,
                 local_import = excluded.local_import,
                 opt_in_mutator = excluded.opt_in_mutator,
                 description = excluded.description,
@@ -249,6 +255,7 @@ impl StateStore {
                 record.sha256,
                 record.download_policy,
                 i32::from(record.installed),
+                i32::from(record.update_available),
                 i32::from(record.local_import),
                 i32::from(record.opt_in_mutator),
                 record.description,
@@ -264,16 +271,16 @@ impl StateStore {
         let mut stmt = self.conn.prepare(
             r#"
             SELECT id, name, version, tier, category, format, fbmod_version, source_relpath,
-                   size_bytes, sha256, download_policy, installed, local_import, opt_in_mutator,
-                   description, external_url, guardrails_json, touched_assets_json
+                   size_bytes, sha256, download_policy, installed, update_available, local_import,
+                   opt_in_mutator, description, external_url, guardrails_json, touched_assets_json
             FROM mods
             ORDER BY CASE tier WHEN 'core' THEN 0 WHEN 'heavy' THEN 1 ELSE 2 END, name ASC
             "#,
         )?;
 
         let rows = stmt.query_map([], |row| {
-            let guardrails_str: String = row.get(16)?;
-            let assets_str: String = row.get(17)?;
+            let guardrails_str: String = row.get(17)?;
+            let assets_str: String = row.get(18)?;
             let guardrails: ModGuardrails =
                 serde_json::from_str(&guardrails_str).unwrap_or_default();
             let touched_assets: Vec<String> = serde_json::from_str(&assets_str).unwrap_or_default();
@@ -290,10 +297,11 @@ impl StateStore {
                 sha256: row.get(9)?,
                 download_policy: row.get(10)?,
                 installed: row.get::<_, i32>(11)? != 0,
-                local_import: row.get::<_, i32>(12)? != 0,
-                opt_in_mutator: row.get::<_, i32>(13)? != 0,
-                description: row.get(14)?,
-                external_url: row.get(15)?,
+                update_available: row.get::<_, i32>(12)? != 0,
+                local_import: row.get::<_, i32>(13)? != 0,
+                opt_in_mutator: row.get::<_, i32>(14)? != 0,
+                description: row.get(15)?,
+                external_url: row.get(16)?,
                 guardrails,
                 touched_assets,
             })
@@ -604,8 +612,9 @@ mod tests {
             source_relpath: format!("mods/core/{id}.fbmod"),
             size_bytes: 43541,
             sha256: "f8d8efcc".into(),
-            download_policy: "bundled".into(),
+            download_policy: "auto_on_setup".into(),
             installed: true,
+            update_available: false,
             local_import: false,
             opt_in_mutator: false,
             description: "Test mod".into(),

@@ -3,23 +3,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use anyhow::{bail, Context, Result};
-use gw1_assets::manifest::ModsManifest;
+use gw1_assets::manifest::{
+    is_safe_static_asset_filename, ModsManifest, LEGACY_CORE_MOD_RENAMES,
+};
 use gw1_assets::MAX_RELEASE_ASSET_BYTES;
 use gw1_core::hash::sha256_file;
 use std::collections::HashSet;
 use std::env;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-// 850 MiB portable ZIP cap (app + Frosty SDK + 4 tool DLLs + Git LFS Core Pack mods).
-const MAX_PORTABLE_ZIP_BYTES: u64 = 850 * 1024 * 1024;
-// 350 MiB single-mod cap (accommodates large Git LFS .fbmod visual/gamemode packs).
-const MAX_BUNDLED_SINGLE_MOD_BYTES: u64 = 350 * 1024 * 1024;
+// 150 MiB portable ZIP cap (app + Frosty SDK + 4 tool DLLs; Core Pack .fbmod files are
+// delivered individually from the standing `mod-assets` release on first setup / SHA update).
+const MAX_PORTABLE_ZIP_BYTES: u64 = 150 * 1024 * 1024;
+const GIT_LFS_POINTER_PREFIX: &[u8] = b"version https://git-lfs.github.com/spec/v1";
 
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -43,6 +45,13 @@ fn main() -> Result<()> {
             let staged_dir = flag_value(&args, "--staged-dir").map(PathBuf::from);
             gen_manifest(&root, staged_dir.as_deref(), check_only)
         }
+        "stage-mod-assets" => {
+            let out_dir = PathBuf::from(
+                flag_value(&args, "--out-dir").unwrap_or_else(|| "dist/mod-assets".to_string()),
+            );
+            let source_dir = flag_value(&args, "--source-dir").map(PathBuf::from);
+            stage_mod_assets(&root, source_dir.as_deref(), &out_dir)
+        }
         _ => {
             println!(
                 "LawnLauncher xtask commands:\n\
@@ -50,7 +59,8 @@ fn main() -> Result<()> {
                  - cargo xtask build-sidecars\n\
                  - cargo xtask package-portable --tag <vX.Y.Z> [--first-party-only]\n\
                  - cargo xtask verify-portable-isolation [--skip-package]\n\
-                 - cargo xtask gen-manifest [--staged-dir <dir>] [--check-only]"
+                 - cargo xtask gen-manifest [--staged-dir <dir>] [--check-only]\n\
+                 - cargo xtask stage-mod-assets [--source-dir <dir>] [--out-dir <dir>]"
             );
             Ok(())
         }
@@ -252,20 +262,10 @@ fn validate_staged_portable_tree(
         }
         let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
         if name.ends_with(".fbmod") {
-            if first_party_only {
-                bail!(
-                    "third-party .fbmod forbidden in --first-party-only build: {}",
-                    entry.path().display()
-                );
-            }
-            let len = fs::metadata(entry.path())?.len();
-            if len >= MAX_BUNDLED_SINGLE_MOD_BYTES {
-                bail!(
-                    "bundled .fbmod '{}' is {} bytes (>= 350 MiB single-mod cap); larger mods must stay external on Nexus/GameBanana",
-                    entry.path().display(),
-                    len
-                );
-            }
+            bail!(
+                "forbidden .fbmod detected inside portable ZIP staging tree: {} (Core Pack mods must be hosted individually on the standing mod-assets release, never bundled into the portable ZIP)",
+                entry.path().display()
+            );
         }
         if first_party_only
             && (name.contains("gardengate")
@@ -385,31 +385,9 @@ fn package_portable(root: &Path, tag: &str, first_party_only: bool) -> Result<()
         }
     }
 
-    // Copy committed Core Pack .fbmod files (<= 350 MiB each, including Git LFS assets) from
-    // assets/mods/core/ into mods/core/. Repo-only directories such as assets/screenshots/ are never copied.
-    let bundled_core_mods_dir = root.join("assets").join("mods").join("core");
-    if !first_party_only && bundled_core_mods_dir.is_dir() {
-        let mut copied_any = false;
-        let dst_core = stage_dir.join("mods").join("core");
-        for entry in fs::read_dir(&bundled_core_mods_dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_file()
-                && path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|e| e.eq_ignore_ascii_case("fbmod"))
-                    .unwrap_or(false)
-            {
-                if !copied_any {
-                    fs::create_dir_all(&dst_core)?;
-                    copied_any = true;
-                }
-                fs::copy(&path, dst_core.join(entry.file_name()))?;
-            }
-        }
-    }
-
+    // Core Pack .fbmod files are intentionally NOT bundled into the portable ZIP.
+    // They are hosted individually on the standing `mod-assets` release and synced on demand
+    // via SHA-256 verification so app updates stay lightweight (~25-35 MB).
     validate_staged_portable_tree(&dist_dir, &stage_dir, first_party_only)?;
 
     let zip_name = format!("lawnlauncher-{tag}-win64-portable.zip");
@@ -432,7 +410,7 @@ fn package_portable(root: &Path, tag: &str, first_party_only: bool) -> Result<()
     let zip_size = fs::metadata(&zip_path)?.len();
     if zip_size > MAX_PORTABLE_ZIP_BYTES {
         bail!(
-            "portable ZIP '{}' is {} bytes, exceeding the 850 MiB portable bundle cap",
+            "portable ZIP '{}' is {} bytes, exceeding the 150 MiB lightweight portable bundle cap",
             zip_name,
             zip_size
         );
@@ -552,6 +530,121 @@ fn ensure_allowed_for_staging(
     Ok(())
 }
 
+fn is_git_lfs_pointer(path: &Path) -> Result<bool> {
+    let mut file = File::open(path)?;
+    let mut buf = [0u8; 64];
+    let n = file.read(&mut buf)?;
+    Ok(buf[..n].starts_with(GIT_LFS_POINTER_PREFIX))
+}
+
+fn find_mod_source_file(dir: &Path, asset_filename: &str) -> Option<PathBuf> {
+    let direct = dir.join(asset_filename);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    for (legacy_name, static_name) in LEGACY_CORE_MOD_RENAMES {
+        if static_name.eq_ignore_ascii_case(asset_filename) {
+            let legacy = dir.join(legacy_name);
+            if legacy.is_file() {
+                return Some(legacy);
+            }
+        }
+    }
+    None
+}
+
+fn stage_mod_assets(root: &Path, source_dir: Option<&Path>, out_dir: &Path) -> Result<()> {
+    let manifest_path = root.join("mods-manifest.json");
+    let mut manifest = ModsManifest::load(&manifest_path)?;
+
+    let src_dir = source_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| root.join("assets").join("mods").join("core"));
+    if !src_dir.is_dir() {
+        bail!(
+            "mod source directory does not exist: {}",
+            src_dir.display()
+        );
+    }
+
+    if out_dir.exists() {
+        fs::remove_dir_all(out_dir)?;
+    }
+    fs::create_dir_all(out_dir)?;
+
+    let mut staged_count = 0usize;
+    for m in &mut manifest.mods {
+        validate_asset_filename(&m.id, &m.asset_filename)?;
+        if !is_safe_static_asset_filename(&m.asset_filename) {
+            bail!(
+                "mod '{}' has unsafe static asset_filename '{}'",
+                m.id,
+                m.asset_filename
+            );
+        }
+        validate_redistribution_entry(
+            &m.id,
+            &m.sha256,
+            &m.download_policy,
+            m.redistribution.as_ref(),
+        )?;
+
+        if m.download_policy == "external_nexus" {
+            continue;
+        }
+
+        let Some(src_path) = find_mod_source_file(&src_dir, &m.asset_filename) else {
+            bail!(
+                "missing source mod file for '{}' (expected '{}' in {})",
+                m.id,
+                m.asset_filename,
+                src_dir.display()
+            );
+        };
+
+        if is_git_lfs_pointer(&src_path)? {
+            bail!(
+                "mod '{}' at {} is an unhydrated Git LFS pointer; checkout with `lfs: true` or run `git lfs pull` before staging",
+                m.id,
+                src_path.display()
+            );
+        }
+
+        let len = fs::metadata(&src_path)?.len();
+        if len >= MAX_RELEASE_ASSET_BYTES {
+            bail!(
+                "mod '{}' ({len} bytes) exceeds 2,000,000,000-byte GitHub Release cap",
+                m.asset_filename
+            );
+        }
+
+        let sha = sha256_file(&src_path)?;
+        m.size_bytes = len;
+        m.sha256 = sha;
+        m.verification_status = "verified_staged".into();
+
+        let dest_path = out_dir.join(&m.asset_filename);
+        fs::copy(&src_path, &dest_path).with_context(|| {
+            format!(
+                "failed copying {} to {}",
+                src_path.display(),
+                dest_path.display()
+            )
+        })?;
+        staged_count += 1;
+    }
+
+    manifest.validate_remote()?;
+    let serialized = format!("{}\n", serde_json::to_string_pretty(&manifest)?);
+    fs::write(out_dir.join("mods-manifest.json"), &serialized)?;
+
+    println!(
+        "Staged {staged_count} individual .fbmod asset(s) + mods-manifest.json into {} (no ZIP).",
+        out_dir.display()
+    );
+    Ok(())
+}
+
 fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Result<()> {
     let manifest_path = root.join("mods-manifest.json");
     let mut manifest = ModsManifest::load(&manifest_path)?;
@@ -658,36 +751,24 @@ fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Res
         }
     }
     for m in &mut manifest.mods {
-        let install_name = Path::new(&m.install_relpath)
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or(&m.asset_filename);
-        let candidate = [
-            staged_dir.map(|d| d.join(&m.asset_filename)),
-            Some(repo_core_mods.join(install_name)),
-            Some(repo_core_mods.join(&m.asset_filename)),
-        ]
-        .into_iter()
-        .flatten()
-        .find(|p| p.is_file());
+        let candidate = staged_dir
+            .and_then(|d| find_mod_source_file(d, &m.asset_filename))
+            .or_else(|| find_mod_source_file(&repo_core_mods, &m.asset_filename));
         if let Some(p) = candidate {
-            if staged_dir.is_some_and(|dir| p.starts_with(dir)) {
-                ensure_allowed_for_staging(&m.id, m.redistribution.as_ref())?;
+            if is_git_lfs_pointer(&p)? {
+                bail!(
+                    "mod '{}' at {} is an unhydrated Git LFS pointer; run `git lfs pull` before hashing",
+                    m.id,
+                    p.display()
+                );
             }
             let len = fs::metadata(&p)?.len();
             if len >= MAX_RELEASE_ASSET_BYTES {
                 bail!("mod {} exceeds 2,000,000,000-byte cap", m.asset_filename);
             }
-            if p.starts_with(&repo_core_mods) && len >= MAX_BUNDLED_SINGLE_MOD_BYTES {
-                bail!(
-                    "bundled core mod {} is {} bytes (>= 350 MiB cap); keep >= 350 MiB mods external on Nexus/GameBanana",
-                    m.asset_filename,
-                    len
-                );
-            }
             m.size_bytes = len;
             m.sha256 = sha256_file(&p)?;
-            m.verification_status = if p.starts_with(&repo_core_mods) {
+            m.verification_status = if m.download_policy == "bundled" {
                 "bundled".into()
             } else {
                 "verified_staged".into()
@@ -722,29 +803,30 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn portable_staging_allows_bundled_tools_and_small_mods_but_blocks_installers_and_first_party_violations(
+    fn portable_staging_allows_bundled_tools_but_always_blocks_fbmods_installers_and_first_party_violations(
     ) {
         let tmp = tempdir().unwrap();
         let dist = tmp.path().join("dist");
         let stage = dist.join("stage");
         fs::create_dir_all(stage.join("tools")).unwrap();
-        fs::create_dir_all(stage.join("mods").join("core")).unwrap();
 
         fs::write(stage.join("tools").join("GardenGate_GW1.dll"), b"MZ").unwrap();
-        fs::write(
-            stage
-                .join("mods")
-                .join("core")
-                .join("GW1_fasterloadingtimes.fbmod"),
-            b"FROSTY",
-        )
-        .unwrap();
 
-        // Standard portable bundle allows bundled tool DLLs and <= 350 MiB core mods
+        // Standard lightweight portable bundle allows bundled tool DLLs (no .fbmod files)
         assert!(validate_staged_portable_tree(&dist, &stage, false).is_ok());
 
-        // --first-party-only mode still strictly blocks third-party tool DLLs and .fbmods
+        // --first-party-only mode strictly blocks third-party tool DLLs
         assert!(validate_staged_portable_tree(&dist, &stage, true).is_err());
+
+        // Any .fbmod inside portable ZIP staging must ALWAYS fail
+        fs::create_dir_all(stage.join("mods").join("core")).unwrap();
+        let leaked_mod = stage
+            .join("mods")
+            .join("core")
+            .join("GW1_fasterloadingtimes.fbmod");
+        fs::write(&leaked_mod, b"FROSTY").unwrap();
+        assert!(validate_staged_portable_tree(&dist, &stage, false).is_err());
+        fs::remove_file(&leaked_mod).unwrap();
 
         // Installers are always forbidden
         fs::write(dist.join("bad-setup.exe"), b"MZ").unwrap();
@@ -753,8 +835,80 @@ mod tests {
 
     #[test]
     fn manifest_filename_validator_rejects_spaces() {
-        assert!(validate_asset_filename("ok", "pvz-gw1-graveyard-ops-v1.1.fbmod").is_ok());
-        assert!(validate_asset_filename("bad", "pvz gw1 graveyard ops v1.1.fbmod").is_err());
+        assert!(validate_asset_filename("ok", "pvz-gw1-graveyard-ops.fbmod").is_ok());
+        assert!(validate_asset_filename("bad", "pvz gw1 graveyard ops.fbmod").is_err());
+    }
+
+    #[test]
+    fn stage_mod_assets_maps_legacy_filenames_and_rejects_lfs_pointers() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        let src_dir = root.join("assets").join("mods").join("core");
+        let out_dir = root.join("dist").join("mod-assets");
+        fs::create_dir_all(&src_dir).unwrap();
+
+        let mod_bytes = b"FROSTY-test-gw2-abilities";
+        let legacy_src = src_dir.join("gw2-abilities-in-gw1-v3.fbmod");
+        fs::write(&legacy_src, mod_bytes).unwrap();
+
+        let fixture_manifest = r#"{
+  "schema_version": 1,
+  "manifest_revision": "2026.12.08.test",
+  "assets_release_base_url": "https://github.com/SirDank/LawnLauncher/releases/download/mod-assets",
+  "tools": [],
+  "mods": [
+    {
+      "id": "gw2-abilities-in-gw1",
+      "name": "GW2 Abilities in GW1",
+      "version": "3.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "gw2-abilities-in-gw1.fbmod",
+      "install_relpath": "mods/core/gw2-abilities-in-gw1.fbmod",
+      "size_bytes": 0,
+      "sha256": "pending_staging",
+      "download_policy": "auto_on_setup",
+      "default_enabled": false,
+      "opt_in_mutator": true,
+      "category": "gameplay",
+      "description": "Test",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "pending_staging"
+    }
+  ]
+}"#;
+        fs::write(root.join("mods-manifest.json"), fixture_manifest).unwrap();
+
+        stage_mod_assets(root, None, &out_dir).unwrap();
+
+        // Staged output uses static filename and writes matching mods-manifest.json
+        let staged_mod = out_dir.join("gw2-abilities-in-gw1.fbmod");
+        assert!(staged_mod.is_file());
+        let staged_manifest = ModsManifest::load(&out_dir.join("mods-manifest.json")).unwrap();
+        assert_eq!(staged_manifest.mods[0].size_bytes, mod_bytes.len() as u64);
+        assert_eq!(
+            staged_manifest.mods[0].sha256,
+            sha256_file(&legacy_src).unwrap()
+        );
+        assert_eq!(
+            staged_manifest.mods[0].verification_status,
+            "verified_staged"
+        );
+
+        // Git LFS pointer files must be rejected loudly
+        fs::write(
+            &legacy_src,
+            b"version https://git-lfs.github.com/spec/v1\noid sha256:0000\nsize 1234\n",
+        )
+        .unwrap();
+        assert!(stage_mod_assets(root, None, &out_dir).is_err());
     }
 
     #[test]
@@ -808,7 +962,7 @@ mod tests {
       "install_relpath": "mods/core/global-matchmaking.fbmod",
       "size_bytes": 0,
       "sha256": "pending_staging",
-      "download_policy": "bundled",
+      "download_policy": "auto_on_setup",
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "qol",
@@ -836,7 +990,7 @@ mod tests {
 
         assert_eq!(updated.mods[0].size_bytes, mod_bytes.len() as u64);
         assert_eq!(updated.mods[0].sha256, sha256_file(&mod_path).unwrap());
-        assert_eq!(updated.mods[0].verification_status, "bundled");
+        assert_eq!(updated.mods[0].verification_status, "verified_staged");
 
         // Follow-up --check-only must also pass
         gen_manifest(root, None, true).unwrap();

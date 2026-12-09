@@ -42,9 +42,10 @@ pub async fn download_verified_asset<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    if expected_sha256.eq_ignore_ascii_case("pending_staging") {
+    if !crate::manifest::is_sha256_hex(expected_sha256) {
         return Err(AssetsError::PendingStaging(asset_id.to_string()));
     }
+    let validated_url = crate::updater::validate_github_release_asset_url(url)?;
 
     if dest_path.is_file() && verify_sha256_file(dest_path, expected_sha256)? {
         let len = fs::metadata(dest_path)?.len();
@@ -68,15 +69,26 @@ where
     let mut part_os = dest_path.as_os_str().to_os_string();
     part_os.push(".part");
     let part_path = PathBuf::from(part_os);
-    let existing_len = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+    let mut existing_len = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
 
-    let mut req = client.get(url);
-    if existing_len > 0 {
-        req = req.header("Range", format!("bytes={existing_len}-"));
-    }
+    let resp = if existing_len > 0 {
+        let range_resp = client
+            .get(&validated_url)
+            .header("Range", format!("bytes={existing_len}-"))
+            .send()
+            .await?;
+        if range_resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            let _ = fs::remove_file(&part_path);
+            existing_len = 0;
+            client.get(&validated_url).send().await?.error_for_status()?
+        } else {
+            range_resp.error_for_status()?
+        }
+    } else {
+        client.get(&validated_url).send().await?.error_for_status()?
+    };
 
-    let resp = req.send().await?.error_for_status()?;
-    let resumed = resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+    let resumed = existing_len > 0 && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     let content_len = resp.content_length().unwrap_or(0);
     let total_bytes = if resumed {
         existing_len + content_len
@@ -129,7 +141,7 @@ where
         });
     }
 
-    fs::rename(&part_path, dest_path)?;
+    replace_file_from_part(&part_path, dest_path)?;
     on_progress(DownloadProgress {
         asset_id: asset_id.to_string(),
         filename,
@@ -138,6 +150,24 @@ where
         status: "verified".into(),
     });
     Ok(())
+}
+
+fn replace_file_from_part(part_path: &Path, dest_path: &Path) -> std::io::Result<()> {
+    match fs::rename(part_path, dest_path) {
+        Ok(()) => Ok(()),
+        Err(err) if dest_path.exists() => {
+            if let Ok(meta) = fs::metadata(dest_path) {
+                let mut perms = meta.permissions();
+                if perms.readonly() {
+                    perms.set_readonly(false);
+                    let _ = fs::set_permissions(dest_path, perms);
+                }
+            }
+            fs::remove_file(dest_path).map_err(|_| err)?;
+            fs::rename(part_path, dest_path)
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Checks that the volume backing `target_dir` has at least `2x` the expected asset size

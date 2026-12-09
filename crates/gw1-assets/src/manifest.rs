@@ -2,15 +2,45 @@
 // Copyright (C) 2026 SirDank and LawnLauncher contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::Result;
+use crate::{AssetsError, Result};
 use gw1_core::db::StateStore;
+use gw1_core::hash::sha256_file;
 use gw1_core::models::{
     ModGuardrails, ModProfile, ModRecord, ToolStatusRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID,
 };
 use gw1_core::paths::PortablePaths;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub const STANDING_MOD_ASSETS_BASE_URL: &str =
+    "https://github.com/SirDank/LawnLauncher/releases/download/mod-assets";
+const MAX_REMOTE_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
+
+/// Legacy version-suffixed Core Pack filenames from v1.0.0/v1.0.1 portable bundles that are
+/// migrated in-place to static filenames so SHA-256 delta updates target stable paths.
+pub const LEGACY_CORE_MOD_RENAMES: &[(&str, &str)] = &[
+    ("gw2-abilities-in-gw1-v3.fbmod", "gw2-abilities-in-gw1.fbmod"),
+    (
+        "pvz-gw1-graveyard-ops-v1.1.fbmod",
+        "pvz-gw1-graveyard-ops.fbmod",
+    ),
+];
+
+pub fn is_sha256_hex(value: &str) -> bool {
+    let trimmed = value.trim();
+    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn is_safe_static_asset_filename(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains("..")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
 
 pub const VALID_REDISTRIBUTION_STATUSES: &[&str] = &[
     "permitted",
@@ -126,6 +156,128 @@ impl ModsManifest {
         Ok(serde_json::from_str(&raw)?)
     }
 
+    pub fn save_atomic(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut tmp_os = path.as_os_str().to_os_string();
+        tmp_os.push(".tmp");
+        let tmp_path = PathBuf::from(tmp_os);
+        let serialized = format!("{}\n", serde_json::to_string_pretty(self)?);
+        fs::write(&tmp_path, serialized)?;
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            if path.exists() {
+                fs::remove_file(path).map_err(|_| err)?;
+                fs::rename(&tmp_path, path)?;
+            } else {
+                let _ = fs::remove_file(&tmp_path);
+                return Err(err.into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Validates a remotely fetched `mods-manifest.json` from the standing `mod-assets` release
+    /// before writing it to disk, blocking path traversal, URL hijacking, or unhashed auto-downloads.
+    pub fn validate_remote(&self) -> Result<()> {
+        if self.schema_version != 1 {
+            return Err(AssetsError::Update(format!(
+                "Unsupported remote mods-manifest schema_version: {}",
+                self.schema_version
+            )));
+        }
+        if self.assets_release_base_url.trim_end_matches('/') != STANDING_MOD_ASSETS_BASE_URL {
+            return Err(AssetsError::Update(
+                "Remote mods-manifest assets_release_base_url must match official mod-assets release."
+                    .into(),
+            ));
+        }
+        if self.mods.is_empty() {
+            return Err(AssetsError::Update(
+                "Remote mods-manifest contains no mods.".into(),
+            ));
+        }
+
+        for m in &self.mods {
+            if !is_safe_static_asset_filename(&m.asset_filename) {
+                return Err(AssetsError::Update(format!(
+                    "Remote mods-manifest has invalid asset_filename '{}' for mod '{}'.",
+                    m.asset_filename, m.id
+                )));
+            }
+            let expected_prefix = if m.tier.eq_ignore_ascii_case("heavy") {
+                "mods/heavy/"
+            } else {
+                "mods/core/"
+            };
+            let expected_relpath = format!("{expected_prefix}{}", m.asset_filename);
+            if m.install_relpath != expected_relpath {
+                return Err(AssetsError::Update(format!(
+                    "Remote mods-manifest install_relpath '{}' does not match '{}'.",
+                    m.install_relpath, expected_relpath
+                )));
+            }
+            if m.download_policy == "auto_on_setup" && !is_sha256_hex(&m.sha256) {
+                return Err(AssetsError::Update(format!(
+                    "Remote mods-manifest mod '{}' requires a 64-char SHA-256 digest.",
+                    m.id
+                )));
+            }
+        }
+
+        for t in &self.tools {
+            if !is_safe_static_asset_filename(&t.asset_filename) {
+                return Err(AssetsError::Update(format!(
+                    "Remote mods-manifest has invalid tool asset_filename '{}'.",
+                    t.asset_filename
+                )));
+            }
+            if t.install_relpath.contains("..")
+                || t.install_relpath.starts_with('/')
+                || t.install_relpath.starts_with('\\')
+            {
+                return Err(AssetsError::Update(format!(
+                    "Remote mods-manifest has unsafe tool install_relpath '{}'.",
+                    t.install_relpath
+                )));
+            }
+        }
+
+        Ok(())
+    }
+
+    pub async fn fetch_remote_manifest(client: &reqwest::Client, base_url: &str) -> Result<Self> {
+        let url = format!("{}/mods-manifest.json", base_url.trim_end_matches('/'));
+        let safe_url = crate::updater::validate_github_release_asset_url(&url)?;
+        let resp = client.get(&safe_url).send().await?.error_for_status()?;
+        if let Some(len) = resp.content_length() {
+            if len > MAX_REMOTE_MANIFEST_BYTES as u64 {
+                return Err(AssetsError::Update(format!(
+                    "Remote mods-manifest.json ({len} bytes) exceeds 2 MiB limit."
+                )));
+            }
+        }
+        let body = resp.bytes().await?;
+        if body.len() > MAX_REMOTE_MANIFEST_BYTES {
+            return Err(AssetsError::Update(
+                "Remote mods-manifest.json exceeded 2 MiB size limit.".into(),
+            ));
+        }
+        let parsed: Self = serde_json::from_slice(&body)?;
+        parsed.validate_remote()?;
+        Ok(parsed)
+    }
+
+    pub fn migrate_legacy_core_mod_filenames(paths: &PortablePaths) {
+        for (legacy_name, static_name) in LEGACY_CORE_MOD_RENAMES {
+            let legacy_path = paths.mods_core_dir.join(legacy_name);
+            let static_path = paths.mods_core_dir.join(static_name);
+            if legacy_path.is_file() && !static_path.exists() {
+                let _ = fs::rename(&legacy_path, &static_path);
+            }
+        }
+    }
+
     pub fn asset_url(&self, asset_filename: &str) -> String {
         let base = self.assets_release_base_url.trim_end_matches('/');
         let encoded: String = asset_filename
@@ -170,6 +322,8 @@ impl ModsManifest {
     }
 
     pub fn sync_to_store(&self, paths: &PortablePaths, store: &StateStore) -> Result<()> {
+        Self::migrate_legacy_core_mod_filenames(paths);
+
         for entry in &self.mods {
             let full_path = paths.root.join(&entry.install_relpath);
             let installed = full_path.is_file();
@@ -177,17 +331,40 @@ impl ModsManifest {
             let mut sha256 = entry.sha256.clone();
             let mut size_bytes = entry.size_bytes;
             let mut fbmod_version = entry.fbmod_version;
+            let mut update_available = false;
+            let manifest_has_hash = is_sha256_hex(&entry.sha256);
 
-            if installed && entry.format == "fbmod" {
-                if let Ok(meta) = gw1_fbmod::inspect_fbmod_file(&full_path) {
-                    touched_assets = meta.touched_assets;
-                    fbmod_version = Some(meta.format_version);
-                    if sha256 == "pending_staging" || sha256.is_empty() {
-                        sha256 = meta.sha256;
+            if installed {
+                if entry.format == "fbmod" {
+                    match gw1_fbmod::inspect_fbmod_file(&full_path) {
+                        Ok(meta) => {
+                            touched_assets = meta.touched_assets;
+                            fbmod_version = Some(meta.format_version);
+                            if !manifest_has_hash {
+                                sha256 = meta.sha256;
+                            } else if !meta.sha256.eq_ignore_ascii_case(entry.sha256.trim()) {
+                                update_available = true;
+                            }
+                            if size_bytes == 0 {
+                                size_bytes = meta.file_size_bytes;
+                            }
+                        }
+                        Err(_) => {
+                            if manifest_has_hash {
+                                update_available = match sha256_file(&full_path) {
+                                    Ok(actual) => {
+                                        !actual.eq_ignore_ascii_case(entry.sha256.trim())
+                                    }
+                                    Err(_) => true,
+                                };
+                            }
+                        }
                     }
-                    if size_bytes == 0 {
-                        size_bytes = meta.file_size_bytes;
-                    }
+                } else if manifest_has_hash {
+                    update_available = match sha256_file(&full_path) {
+                        Ok(actual) => !actual.eq_ignore_ascii_case(entry.sha256.trim()),
+                        Err(_) => true,
+                    };
                 }
             }
 
@@ -204,6 +381,7 @@ impl ModsManifest {
                 sha256,
                 download_policy: entry.download_policy.clone(),
                 installed,
+                update_available,
                 local_import: false,
                 opt_in_mutator: entry.opt_in_mutator,
                 description: entry.description.clone(),
@@ -219,6 +397,8 @@ impl ModsManifest {
 
         // Seed curated default profile toggles strictly when a preset has zero entries
         // yet (`profile_mods` empty), preserving any user-customized enable/disable state.
+        // Seed directly from manifest membership so fresh portable installs (before mods
+        // finish downloading from `mod-assets`) still receive the exact canonical presets.
         for profile_id in [OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID] {
             let Ok(existing) = store.list_profile_mods(profile_id) else {
                 continue;
@@ -230,11 +410,7 @@ impl ModsManifest {
                 continue;
             };
             for mod_id in defaults {
-                let is_installed = self
-                    .mods
-                    .iter()
-                    .any(|m| m.id == *mod_id && paths.root.join(&m.install_relpath).is_file());
-                if is_installed {
+                if self.mods.iter().any(|m| m.id == *mod_id) {
                     let _ = store.set_profile_mod_enabled(profile_id, mod_id, true);
                 }
             }
@@ -257,7 +433,7 @@ impl ModsManifest {
     /// preset.
     pub fn reset_profile_to_defaults(
         &self,
-        paths: &PortablePaths,
+        _paths: &PortablePaths,
         store: &StateStore,
         profile_id: &str,
     ) -> Result<ModProfile> {
@@ -267,11 +443,7 @@ impl ModsManifest {
 
         store.disable_all_profile_mods(profile_id)?;
         for mod_id in defaults {
-            let is_installed = self
-                .mods
-                .iter()
-                .any(|m| m.id == *mod_id && paths.root.join(&m.install_relpath).is_file());
-            if is_installed {
+            if self.mods.iter().any(|m| m.id == *mod_id) {
                 store.set_profile_mod_enabled(profile_id, mod_id, true)?;
             }
         }
@@ -284,6 +456,7 @@ impl ModsManifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gw1_core::hash::sha256_bytes;
     use tempfile::tempdir;
 
     #[test]
@@ -295,7 +468,7 @@ mod tests {
         let manifest = ModsManifest {
             schema_version: 1,
             manifest_revision: "test".into(),
-            assets_release_base_url: "https://example.invalid".into(),
+            assets_release_base_url: STANDING_MOD_ASSETS_BASE_URL.into(),
             tools: vec![ToolAssetEntry {
                 id: "frosty-gw1-sdk".into(),
                 name: "Frosty SDK".into(),
@@ -325,7 +498,7 @@ mod tests {
         assert!(after[0].installed);
     }
 
-    fn stub_mod(id: &str, filename: &str, category: &str) -> ManifestModEntry {
+    fn stub_mod(id: &str, filename: &str, category: &str, sha256: &str) -> ManifestModEntry {
         ManifestModEntry {
             id: id.into(),
             name: id.into(),
@@ -336,15 +509,15 @@ mod tests {
             asset_filename: filename.into(),
             install_relpath: format!("mods/core/{filename}"),
             size_bytes: 14,
-            sha256: "bundled".into(),
-            download_policy: "bundled".into(),
+            sha256: sha256.into(),
+            download_policy: "auto_on_setup".into(),
             default_enabled: true,
             opt_in_mutator: false,
             category: category.into(),
             description: "Test mod".into(),
             external_url: None,
             guardrails: ModGuardrails::default(),
-            verification_status: "bundled".into(),
+            verification_status: "verified_staged".into(),
             redistribution: None,
         }
     }
@@ -356,6 +529,8 @@ mod tests {
         paths.ensure_layout().unwrap();
         let store = StateStore::open_in_memory().unwrap();
 
+        let payload = b"not-real-fbmod";
+        let payload_sha = sha256_bytes(payload);
         let fixtures = [
             ("gw1-faster-loading", "GW1_fasterloadingtimes.fbmod", "qol"),
             ("global-matchmaking", "global-matchmaking.fbmod", "qol"),
@@ -363,7 +538,7 @@ mod tests {
             ("gw1-privateplay-ai", "PrivatePlayGW1.fbmod", "gamemode"),
             (
                 "gw2-abilities-in-gw1",
-                "gw2-abilities-in-gw1-v3.fbmod",
+                "gw2-abilities-in-gw1.fbmod",
                 "gameplay",
             ),
             (
@@ -373,22 +548,22 @@ mod tests {
             ),
             (
                 "pvz-gw1-graveyard-ops",
-                "pvz-gw1-graveyard-ops-v1.1.fbmod",
+                "pvz-gw1-graveyard-ops.fbmod",
                 "gamemode",
             ),
         ];
         for (_, fname, _) in fixtures {
-            fs::write(paths.mods_core_dir.join(fname), b"not-real-fbmod").unwrap();
+            fs::write(paths.mods_core_dir.join(fname), payload).unwrap();
         }
 
         let manifest = ModsManifest {
             schema_version: 1,
             manifest_revision: "test".into(),
-            assets_release_base_url: "https://example.invalid".into(),
+            assets_release_base_url: STANDING_MOD_ASSETS_BASE_URL.into(),
             tools: vec![],
             mods: fixtures
                 .iter()
-                .map(|(id, fname, cat)| stub_mod(id, fname, cat))
+                .map(|(id, fname, cat)| stub_mod(id, fname, cat, &payload_sha))
                 .collect(),
         };
 
@@ -478,5 +653,110 @@ mod tests {
             .mods
             .iter()
             .any(|m| m.mod_id == "fresh-bloom" && !m.enabled));
+    }
+
+    #[test]
+    fn sync_to_store_detects_missing_matching_and_outdated_sha256_and_migrates_legacy_names() {
+        let tmp = tempdir().unwrap();
+        let paths = PortablePaths::from_root(tmp.path().join("app"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+
+        let fresh_bytes = b"current-mod-bytes";
+        let fresh_sha = sha256_bytes(fresh_bytes);
+        let stale_bytes = b"older-mod-bytes";
+
+        // 1. Up-to-date mod migrated from legacy versioned filename
+        fs::write(
+            paths.mods_core_dir.join("gw2-abilities-in-gw1-v3.fbmod"),
+            fresh_bytes,
+        )
+        .unwrap();
+        // 2. Outdated local mod (SHA mismatch)
+        fs::write(paths.mods_core_dir.join("FreshBloom.fbmod"), stale_bytes).unwrap();
+        // 3. Missing mod (not written to disk)
+
+        let manifest = ModsManifest {
+            schema_version: 1,
+            manifest_revision: "2026.12.08.2".into(),
+            assets_release_base_url: STANDING_MOD_ASSETS_BASE_URL.into(),
+            tools: vec![],
+            mods: vec![
+                stub_mod(
+                    "gw2-abilities-in-gw1",
+                    "gw2-abilities-in-gw1.fbmod",
+                    "gameplay",
+                    &fresh_sha,
+                ),
+                stub_mod("fresh-bloom", "FreshBloom.fbmod", "visuals", &fresh_sha),
+                stub_mod(
+                    "gw1-faster-loading",
+                    "GW1_fasterloadingtimes.fbmod",
+                    "qol",
+                    &fresh_sha,
+                ),
+            ],
+        };
+
+        manifest.sync_to_store(&paths, &store).unwrap();
+
+        // Legacy file was migrated to static filename
+        assert!(paths
+            .mods_core_dir
+            .join("gw2-abilities-in-gw1.fbmod")
+            .is_file());
+        assert!(!paths
+            .mods_core_dir
+            .join("gw2-abilities-in-gw1-v3.fbmod")
+            .exists());
+
+        let mods = store.list_mods().unwrap();
+        let gw2 = mods.iter().find(|m| m.id == "gw2-abilities-in-gw1").unwrap();
+        assert!(gw2.installed);
+        assert!(!gw2.update_available);
+
+        let bloom = mods.iter().find(|m| m.id == "fresh-bloom").unwrap();
+        assert!(bloom.installed);
+        assert!(bloom.update_available);
+
+        let fast = mods.iter().find(|m| m.id == "gw1-faster-loading").unwrap();
+        assert!(!fast.installed);
+        assert!(!fast.update_available);
+
+        // Fresh install still seeded canonical defaults even for not-yet-downloaded mods
+        let official = store.get_profile(OFFICIAL_PROFILE_ID).unwrap();
+        assert!(official
+            .mods
+            .iter()
+            .any(|m| m.mod_id == "gw1-faster-loading" && m.enabled));
+    }
+
+    #[test]
+    fn validate_remote_rejects_unpinned_urls_or_bad_filenames() {
+        let valid_sha = sha256_bytes(b"ok");
+        let mut manifest = ModsManifest {
+            schema_version: 1,
+            manifest_revision: "2026.12.08.2".into(),
+            assets_release_base_url: STANDING_MOD_ASSETS_BASE_URL.into(),
+            tools: vec![],
+            mods: vec![stub_mod(
+                "fresh-bloom",
+                "FreshBloom.fbmod",
+                "visuals",
+                &valid_sha,
+            )],
+        };
+        assert!(manifest.validate_remote().is_ok());
+
+        manifest.assets_release_base_url = "https://evil.example/mod-assets".into();
+        assert!(manifest.validate_remote().is_err());
+
+        manifest.assets_release_base_url = STANDING_MOD_ASSETS_BASE_URL.into();
+        manifest.mods[0].install_relpath = "../escape.fbmod".into();
+        assert!(manifest.validate_remote().is_err());
+
+        manifest.mods[0].install_relpath = "mods/core/FreshBloom.fbmod".into();
+        manifest.mods[0].sha256 = "bundled".into();
+        assert!(manifest.validate_remote().is_err());
     }
 }

@@ -16,6 +16,7 @@ import {
   openExternalUrl,
   pickAndImportLocalMod,
   pickGw1Folder,
+  refreshModManifest,
   reorderProfileMods,
   resetProfileModsToDefaults as resetProfileModsToDefaultsIpc,
   restartEaBackgroundServiceUac,
@@ -31,6 +32,7 @@ import {
 } from "./ipc";
 import {
   collectAutoSetupAssetIds,
+  countPendingModSyncs,
   getExternalSourceLabel,
   resolveEffectiveAccent,
   shouldShowLkgRollbackBanner
@@ -78,6 +80,7 @@ class LauncherStore {
   startingCypressServer = $state(false);
   stoppingCypressServer = $state(false);
   scanningDownloads = $state(false);
+  syncingMods = $state(false);
   resettingDefaults = $state(false);
   lastOpenedExternalModId = $state<string | null>(null);
   editingProfileId = $state<string>("private");
@@ -89,20 +92,24 @@ class LauncherStore {
   updateCheck = $state<AppUpdateCheck | null>(null);
   checkingUpdate = $state(false);
 
-  // First-run Core Pack & 3rd-party tools background banner
+  // Rolling mod-assets Core Pack download / SHA-256 update banner
   coreFetchBanner = $state<{
     visible: boolean;
     running: boolean;
     completedCount: number;
     totalCount: number;
     currentFile: string;
+    currentBytes: number;
+    currentTotalBytes: number;
     error: string | null;
   }>({
     visible: false,
     running: false,
     completedCount: 0,
-    totalCount: 4,
+    totalCount: 0,
     currentFile: "",
+    currentBytes: 0,
+    currentTotalBytes: 0,
     error: null
   });
 
@@ -178,6 +185,12 @@ class LauncherStore {
     })()
   );
 
+  pendingModSyncs = $derived(
+    this.bootstrap
+      ? countPendingModSyncs(this.bootstrap.mods)
+      : { missing: 0, outdated: 0, total: 0 }
+  );
+
   async init() {
     this.loading = true;
     try {
@@ -203,15 +216,105 @@ class LauncherStore {
         this.notify("warning", this.bootstrap.boot_recovery.summary);
       }
 
-      // Only auto-fetch assets with explicit auto_on_setup policy and staged hashes
-      const missingReady = collectAutoSetupAssetIds(this.bootstrap.mods, this.bootstrap.tools);
-      if (missingReady.length > 0 && this.bootstrap.config.auto_fetch_core_assets) {
-        this.runCoreAssetBackgroundFetch(missingReady);
+      if (this.bootstrap.config.auto_fetch_core_assets) {
+        void this.syncCoreModsOnStartup();
       }
     } catch (err) {
       this.notify("error", `Failed to initialize LawnLauncher: ${String(err)}`);
     } finally {
       this.loading = false;
+    }
+  }
+
+  handleAssetProgress(ev: DownloadProgress) {
+    if (ev.status === "verified") {
+      const next = { ...this.activeDownloads };
+      delete next[ev.asset_id];
+      this.activeDownloads = next;
+    } else {
+      this.activeDownloads = { ...this.activeDownloads, [ev.asset_id]: ev };
+    }
+    if (this.coreFetchBanner.running) {
+      this.coreFetchBanner = {
+        ...this.coreFetchBanner,
+        currentFile: ev.filename,
+        currentBytes: ev.bytes_downloaded,
+        currentTotalBytes: ev.total_bytes
+      };
+    }
+  }
+
+  private async syncCoreModsOnStartup() {
+    if (!this.bootstrap || this.syncingMods) return;
+    // Best-effort refresh of rolling mods-manifest.json from mod-assets (silent if offline)
+    try {
+      await refreshModManifest();
+      this.bootstrap = await getBootstrapState();
+    } catch {
+      // Offline or release not published yet — continue with local manifest
+    }
+    if (!this.bootstrap) return;
+    const pendingIds = collectAutoSetupAssetIds(this.bootstrap.mods, this.bootstrap.tools);
+    if (pendingIds.length > 0) {
+      await this.runCoreAssetBackgroundFetch(pendingIds);
+    }
+  }
+
+  async syncCoreMods() {
+    if (!this.bootstrap || this.syncingMods || this.coreFetchBanner.running) return;
+    this.syncingMods = true;
+    let manifestWarning: string | null = null;
+    try {
+      try {
+        await refreshModManifest();
+      } catch (err) {
+        manifestWarning = `Could not reach mod-assets manifest (${String(err)}). Checking local files.`;
+      }
+      this.bootstrap = await getBootstrapState();
+      const pendingIds = collectAutoSetupAssetIds(this.bootstrap.mods, this.bootstrap.tools);
+      if (pendingIds.length === 0) {
+        this.logContent = await getLogTail(this.selectedLog);
+        if (manifestWarning) {
+          this.notify("warning", manifestWarning);
+        } else {
+          this.notify(
+            "success",
+            "All Core Pack mods are up to date (SHA-256 verified against mod-assets)."
+          );
+        }
+        return;
+      }
+      await this.runCoreAssetBackgroundFetch(pendingIds);
+    } finally {
+      this.syncingMods = false;
+    }
+  }
+
+  async downloadOrUpdateMod(mod: ModRecord): Promise<boolean> {
+    if (!this.bootstrap) return false;
+    const wasInstalled = mod.installed;
+    try {
+      await downloadManifestAsset(mod.id, (prog) => {
+        this.handleAssetProgress(prog);
+      });
+      this.bootstrap = await getBootstrapState();
+      this.logContent = await getLogTail(this.selectedLog);
+      const nextDownloads = { ...this.activeDownloads };
+      delete nextDownloads[mod.id];
+      this.activeDownloads = nextDownloads;
+      this.notify(
+        "success",
+        wasInstalled
+          ? `Updated and SHA-256 verified ${mod.name}.`
+          : `Downloaded and SHA-256 verified ${mod.name}.`
+      );
+      return true;
+    } catch (err) {
+      const nextDownloads = { ...this.activeDownloads };
+      delete nextDownloads[mod.id];
+      this.activeDownloads = nextDownloads;
+      this.notify("error", `Download failed for ${mod.name}: ${String(err)}`);
+      return false;
     }
   }
 
@@ -311,21 +414,14 @@ class LauncherStore {
       return;
     }
 
-    // Optional on_enable fallback for any manifest-hosted assets
-    if (enabled && !mod.installed && mod.download_policy === "on_enable") {
-      try {
-        await downloadManifestAsset(mod.id, (prog) => {
-          this.activeDownloads = { ...this.activeDownloads, [prog.asset_id]: prog };
-        });
-        this.bootstrap = await getBootstrapState();
-        const nextDownloads = { ...this.activeDownloads };
-        delete nextDownloads[mod.id];
-        this.activeDownloads = nextDownloads;
-        this.notify("success", `Downloaded and verified ${mod.name}.`);
-      } catch (err) {
-        this.notify("error", `Download failed for ${mod.name}: ${String(err)}`);
-        return;
-      }
+    // Download missing auto_on_setup or on_enable mod directly from rolling mod-assets release
+    if (
+      enabled &&
+      !mod.installed &&
+      (mod.download_policy === "auto_on_setup" || mod.download_policy === "on_enable")
+    ) {
+      const ok = await this.downloadOrUpdateMod(mod);
+      if (!ok) return;
     }
 
     const updatedProfile = await toggleProfileMod(targetProfile.id, mod.id, enabled);
@@ -492,11 +588,16 @@ class LauncherStore {
     const mod = this.bootstrap.mods.find((m) => m.id === "gw1-privateplay-ai");
     if (!mod) return;
     if (enabled && !mod.installed) {
-      this.notify(
-        "warning",
-        "PrivatePlayGW1.fbmod is not installed in mods/core/. Import it in Mods to enable AI bots."
-      );
-      return;
+      if (mod.download_policy === "auto_on_setup") {
+        const ok = await this.downloadOrUpdateMod(mod);
+        if (!ok) return;
+      } else {
+        this.notify(
+          "warning",
+          "PrivatePlayGW1.fbmod is not installed in mods/core/. Click Sync Mods in the Mods tab to download it."
+        );
+        return;
+      }
     }
     const updated = await toggleProfileMod(this.activeProfile.id, mod.id, enabled);
     this.replaceProfile(updated);
@@ -760,6 +861,8 @@ class LauncherStore {
       completedCount: 0,
       totalCount: assetIds.length,
       currentFile: "",
+      currentBytes: 0,
+      currentTotalBytes: 0,
       error: null
     };
     let done = 0;
@@ -767,28 +870,34 @@ class LauncherStore {
     for (const id of assetIds) {
       try {
         await downloadManifestAsset(id, (p) => {
-          this.coreFetchBanner = {
-            ...this.coreFetchBanner,
-            currentFile: p.filename
-          };
+          this.handleAssetProgress(p);
         });
         done += 1;
-        this.coreFetchBanner = { ...this.coreFetchBanner, completedCount: done };
+        this.coreFetchBanner = {
+          ...this.coreFetchBanner,
+          completedCount: done,
+          currentBytes: 0,
+          currentTotalBytes: 0
+        };
       } catch (err) {
         errors.push(`${id}: ${String(err)}`);
       }
     }
     this.bootstrap = await getBootstrapState();
+    this.logContent = await getLogTail(this.selectedLog);
     if (errors.length > 0) {
       this.coreFetchBanner = {
         ...this.coreFetchBanner,
         running: false,
-        error: `${errors.length} asset(s) failed (${errors[0]})`
+        error: `${errors.length} mod(s) failed (${errors[0]})`
       };
       return;
     }
     this.coreFetchBanner = { ...this.coreFetchBanner, running: false, visible: false };
-    this.notify("success", "Core Pack and third-party DLL tools verified.");
+    this.notify(
+      "success",
+      `Synced ${done} Core Pack mod${done === 1 ? "" : "s"} from mod-assets (SHA-256 verified).`
+    );
   }
 
   async refreshDiagnostics() {

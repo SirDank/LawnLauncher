@@ -139,6 +139,10 @@ pub fn commit_inspected_mods(
             updated.local_import = false;
             updated.fbmod_version = Some(item.metadata.format_version);
             updated.size_bytes = item.metadata.file_size_bytes;
+            let expected_sha = curated.sha256.trim();
+            updated.update_available = expected_sha.len() == 64
+                && expected_sha.bytes().all(|b| b.is_ascii_hexdigit())
+                && !expected_sha.eq_ignore_ascii_case(&item.metadata.sha256);
             updated.sha256 = item.metadata.sha256;
             if !item.metadata.touched_assets.is_empty() {
                 updated.touched_assets = item.metadata.touched_assets;
@@ -185,6 +189,7 @@ pub fn commit_inspected_mods(
             sha256: item.metadata.sha256,
             download_policy: "local".into(),
             installed: true,
+            update_available: false,
             local_import: true,
             opt_in_mutator: false,
             description: item.metadata.description,
@@ -593,6 +598,7 @@ mod tests {
                 sha256: "pending_staging".into(),
                 download_policy: "external_nexus".into(),
                 installed: false,
+                update_available: false,
                 local_import: false,
                 opt_in_mutator: false,
                 description: "Lighting overhaul".into(),

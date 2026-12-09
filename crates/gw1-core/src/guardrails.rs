@@ -180,6 +180,7 @@ mod tests {
             sha256: "abc".into(),
             download_policy: "auto_on_setup".into(),
             installed: true,
+            update_available: false,
             local_import: false,
             opt_in_mutator: false,
             description: String::new(),

@@ -51,7 +51,7 @@
         launcher.frostyProgress = ev;
       },
       onAssetProgress: (ev) => {
-        launcher.activeDownloads = { ...launcher.activeDownloads, [ev.asset_id]: ev };
+        launcher.handleAssetProgress(ev);
       },
       onThemeChanged: (theme) => {
         launcher.applyThemeTokens(theme);

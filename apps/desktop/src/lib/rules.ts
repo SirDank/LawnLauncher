@@ -129,22 +129,43 @@ export function filterAndSortMods(
   });
 }
 
+const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/;
+
 /**
- * Collects auto_on_setup assets that are not yet installed and already have
- * a staged SHA-256 hash (skipping `bundled`, `external_nexus`, and `pending_staging`).
+ * Collects auto_on_setup assets that are either missing locally or outdated (SHA-256 mismatch)
+ * and have a valid 64-char SHA-256 hash in the manifest.
  */
 export function collectAutoSetupAssetIds(mods: ModRecord[], tools: ToolStatusRecord[]): string[] {
-  const isReadyToFetch = (item: { download_policy: string; installed: boolean; sha256: string }) =>
+  const toolNeedsFetch = (item: ToolStatusRecord) =>
     item.download_policy === "auto_on_setup" &&
     !item.installed &&
-    Boolean(item.sha256) &&
-    item.sha256 !== "pending_staging" &&
-    item.sha256 !== "bundled";
+    SHA256_HEX_RE.test(item.sha256.trim());
+
+  const modNeedsFetch = (item: ModRecord) =>
+    item.download_policy === "auto_on_setup" &&
+    (!item.installed || Boolean(item.update_available)) &&
+    SHA256_HEX_RE.test(item.sha256.trim());
 
   return [
-    ...tools.filter(isReadyToFetch).map((t) => t.id),
-    ...mods.filter(isReadyToFetch).map((m) => m.id)
+    ...tools.filter(toolNeedsFetch).map((t) => t.id),
+    ...mods.filter(modNeedsFetch).map((m) => m.id)
   ];
+}
+
+export function countPendingModSyncs(mods: ModRecord[]): {
+  missing: number;
+  outdated: number;
+  total: number;
+} {
+  let missing = 0;
+  let outdated = 0;
+  for (const m of mods) {
+    if (m.download_policy !== "auto_on_setup") continue;
+    if (!SHA256_HEX_RE.test(m.sha256.trim())) continue;
+    if (!m.installed) missing += 1;
+    else if (m.update_available) outdated += 1;
+  }
+  return { missing, outdated, total: missing + outdated };
 }
 
 export function isExternalHeavyMod(mod: ModRecord): boolean {
