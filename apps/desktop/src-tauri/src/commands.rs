@@ -876,9 +876,13 @@ pub fn run_panic_vanilla_reset(
 
 #[tauri::command]
 pub async fn check_app_update(state: State<'_, SharedAppState>) -> Result<AppUpdateCheck, String> {
-    check_github_app_update(&state.http, "SirDank/LawnLauncher", env!("CARGO_PKG_VERSION"))
-        .await
-        .map_err(map_err)
+    check_github_app_update(
+        &state.http,
+        "SirDank/LawnLauncher",
+        env!("CARGO_PKG_VERSION"),
+    )
+    .await
+    .map_err(map_err)
 }
 
 #[tauri::command]
