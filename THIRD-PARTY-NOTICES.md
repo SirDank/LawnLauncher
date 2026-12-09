@@ -2,7 +2,7 @@
 
 LawnLauncher is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**. See [`LICENSE`](LICENSE) for full license terms.
 
-Headless `.NET Framework 4.8` Frosty engine assemblies (`sidecars/gw1-frosty-worker/lib/`), curated third-party tool DLLs staged in `sidecars/tools/` (`GardenGate_GW1.dll`, `Cypress_GW1.dll`, `PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`), and all 13 curated Core Pack `.fbmod` mods staged in `assets/mods/core/` (with the two large mods tracked via Git LFS, `<= 350 MiB` per mod) are bundled into the default portable release ZIP (`<= 850 MiB` cap; `cargo xtask package-portable --first-party-only` omits all third-party files for strict first-party signing).
+Headless `.NET Framework 4.8` Frosty engine assemblies (`sidecars/gw1-frosty-worker/lib/`) and curated third-party tool DLLs staged in `sidecars/tools/` (`GardenGate_GW1.dll`, `Cypress_GW1.dll`, `PvZ-GW-Map-Loader.dll`, `GW1-CameraTools.dll`) are bundled directly into the lightweight portable release ZIP (`<= 150 MiB` cap; zero `.fbmod` files bundled; `cargo xtask package-portable --first-party-only` omits all third-party files for strict first-party signing). The 13 curated Core Pack `.fbmod` mods in `assets/mods/core/` (with the two large mods tracked via Git LFS, `<= 350 MiB` per mod) are staged individually with static filenames onto the standing `mod-assets` rolling GitHub Release via `cargo xtask stage-mod-assets`.
 
 ## Upstream Projects & License Boundaries
 
@@ -32,7 +32,7 @@ Headless `.NET Framework 4.8` Frosty engine assemblies (`sidecars/gw1-frosty-wor
    - Integration & redistribution boundary: Optional companion DLL (`sidecars/tools/GW1-CameraTools.dll` -> `tools/GW1-CameraTools.dll`) chain-loaded via `dinput8.dll`.
 
 6. **Curated Community `.fbmod` Mods**
-   - All community `.fbmod` files retain the copyright and licensing terms of their respective authors on Nexus Mods or GameBanana. The 13 curated Core Pack `.fbmod` files (`<= 350 MiB` each; `FreshBloom.fbmod` and `pvz-gw1-graveyard-ops-v1.1.fbmod` stored via Git LFS) are staged in `assets/mods/core/` and verified by SHA-256 in `mods-manifest.json`; users can also drag & drop or import any additional `.fbmod`/`.zip`/`.rar`/`.7z` archives locally.
+   - All community `.fbmod` files retain the copyright and licensing terms of their respective authors on Nexus Mods or GameBanana. The 13 curated Core Pack `.fbmod` files (`<= 350 MiB` each; `FreshBloom.fbmod` and `pvz-gw1-graveyard-ops-v1.1.fbmod` stored via Git LFS) are maintained in `assets/mods/core/`, staged under static filenames onto the standing `mod-assets` release, and verified by SHA-256 in `mods-manifest.json`; users can also drag & drop or import any additional `.fbmod`/`.zip`/`.rar`/`.7z` archives locally.
 
 7. **Open-Source Rust & Frontend Dependencies**
    - All Rust crate licenses are enforced automatically on every CI run via `cargo deny check` against `deny.toml` (OSI-approved permissive licenses + GPL-3.0-only compatibility; non-OSI/CC-BY-NC-ND crates are rejected).

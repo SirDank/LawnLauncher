@@ -398,6 +398,123 @@ pub async fn refresh_mod_manifest(state: State<'_, SharedAppState>) -> Result<bo
     Ok(prev_revision.as_deref() != Some(remote.manifest_revision.as_str()))
 }
 
+async fn sync_manifest_mod_entry(
+    app: &AppHandle,
+    state: &SharedAppState,
+    manifest: &ModsManifest,
+    m: &gw1_assets::manifest::ManifestModEntry,
+) -> Result<(), String> {
+    let dest = state.paths.root.join(&m.install_relpath);
+    // Require at least 2x asset size free disk space before downloading large mods (>= 50 MiB or heavy)
+    if m.size_bytes >= 50 * 1024 * 1024
+        || (m.tier.eq_ignore_ascii_case("heavy") && m.size_bytes > 0)
+    {
+        let target_dir = dest.parent().unwrap_or(&state.paths.mods_core_dir);
+        check_free_disk_space_2x(target_dir, &m.asset_filename, m.size_bytes).map_err(map_err)?;
+    }
+    let url = manifest.asset_url(&m.asset_filename);
+    download_verified_asset(
+        &state.http,
+        &m.id,
+        &url,
+        &dest,
+        &m.sha256,
+        |progress: DownloadProgress| {
+            let _ = app.emit("assets://progress", &progress);
+        },
+    )
+    .await
+    .map_err(map_err)
+}
+
+async fn resolve_and_sync_enabled_mods(
+    app: &AppHandle,
+    state: &SharedAppState,
+    profile_id: &str,
+) -> Result<(Vec<(PathBuf, String)>, Vec<String>), String> {
+    let (auto_ids, missing_manual_names) = {
+        let store = state.store.lock().map_err(map_err)?;
+        let profile = store.get_profile(profile_id).map_err(map_err)?;
+        let all_mods = store.list_mods().map_err(map_err)?;
+        let mut auto_ids = Vec::new();
+        let mut manual_names = Vec::new();
+        for entry in profile.mods.iter().filter(|e| e.enabled) {
+            if let Some(m) = all_mods.iter().find(|x| x.id == entry.mod_id) {
+                let full_path = state.paths.root.join(&m.source_relpath);
+                if !full_path.is_file() {
+                    if m.download_policy == "auto_on_setup"
+                        && gw1_assets::manifest::is_sha256_hex(&m.sha256)
+                    {
+                        auto_ids.push(m.id.clone());
+                    } else {
+                        manual_names.push(format!("{} ({})", m.name, m.source_relpath));
+                    }
+                }
+            }
+        }
+        (auto_ids, manual_names)
+    };
+
+    if !missing_manual_names.is_empty() {
+        return Err(format!(
+            "Enabled mod file(s) missing from portable folder: {}. Import them in the Mods tab or disable them before launching.",
+            missing_manual_names.join(", ")
+        ));
+    }
+
+    if !auto_ids.is_empty() {
+        let manifest = ModsManifest::load(&state.paths.manifest_path).map_err(map_err)?;
+        for id in auto_ids {
+            let Some(m) = manifest.mods.iter().find(|x| x.id == id) else {
+                return Err(format!(
+                    "Enabled mod '{id}' is missing from mods-manifest.json."
+                ));
+            };
+            let _ = app.emit(
+                "frosty://progress",
+                &FrostyProgressEvent {
+                    event: "progress".into(),
+                    stage: "prepare".into(),
+                    percent: 5,
+                    message: format!("Downloading missing Core Pack mod: {}...", m.name),
+                    ok: None,
+                    error: None,
+                    worker_version: None,
+                    frosty_assemblies_present: None,
+                },
+            );
+            sync_manifest_mod_entry(app, state, &manifest, m).await?;
+        }
+
+        let store = state.store.lock().map_err(map_err)?;
+        manifest
+            .sync_to_store(&state.paths, &store)
+            .map_err(map_err)?;
+        let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
+        let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+    }
+
+    let store = state.store.lock().map_err(map_err)?;
+    let profile = store.get_profile(profile_id).map_err(map_err)?;
+    let all_mods = store.list_mods().map_err(map_err)?;
+    let mut paths_vec = Vec::new();
+    let mut ids_vec = Vec::new();
+    for entry in profile.mods.iter().filter(|e| e.enabled) {
+        if let Some(m) = all_mods.iter().find(|x| x.id == entry.mod_id) {
+            let full_path = state.paths.root.join(&m.source_relpath);
+            if !full_path.is_file() {
+                return Err(format!(
+                    "Enabled mod file still missing after sync: {} ({})",
+                    m.name, m.source_relpath
+                ));
+            }
+            paths_vec.push((full_path, m.sha256.clone()));
+            ids_vec.push(m.id.clone());
+        }
+    }
+    Ok((paths_vec, ids_vec))
+}
+
 #[tauri::command]
 pub async fn download_manifest_asset(
     app: AppHandle,
@@ -449,28 +566,7 @@ pub async fn download_manifest_asset(
             .map_err(map_err)?;
         }
     } else if let Some(m) = manifest.mods.iter().find(|m| m.id == asset_id) {
-        let dest = state.paths.root.join(&m.install_relpath);
-        // Require at least 2x asset size free disk space before downloading large mods (>= 50 MiB or heavy)
-        if m.size_bytes >= 50 * 1024 * 1024
-            || (m.tier.eq_ignore_ascii_case("heavy") && m.size_bytes > 0)
-        {
-            let target_dir = dest.parent().unwrap_or(&state.paths.mods_core_dir);
-            check_free_disk_space_2x(target_dir, &m.asset_filename, m.size_bytes)
-                .map_err(map_err)?;
-        }
-        let url = manifest.asset_url(&m.asset_filename);
-        download_verified_asset(
-            &state.http,
-            &asset_id,
-            &url,
-            &dest,
-            &m.sha256,
-            |progress: DownloadProgress| {
-                let _ = app.emit("assets://progress", &progress);
-            },
-        )
-        .await
-        .map_err(map_err)?;
+        sync_manifest_mod_entry(&app, &state, &manifest, m).await?;
         updated_mod = true;
     } else {
         return Err(format!(
@@ -586,21 +682,8 @@ pub async fn start_cypress_server(
     }
 
     let profile_id = LaunchMode::Cypress.locked_profile_id().to_string();
-    let enabled_mod_paths = {
-        let store = state.store.lock().map_err(map_err)?;
-        let profile = store.get_profile(&profile_id).map_err(map_err)?;
-        let all_mods = store.list_mods().map_err(map_err)?;
-        let mut paths_vec = Vec::new();
-        for entry in profile.mods.iter().filter(|e| e.enabled) {
-            if let Some(m) = all_mods.iter().find(|x| x.id == entry.mod_id) {
-                let full_path = state.paths.root.join(&m.source_relpath);
-                if full_path.is_file() {
-                    paths_vec.push((full_path, m.sha256.clone()));
-                }
-            }
-        }
-        paths_vec
-    };
+    let (enabled_mod_paths, _) =
+        resolve_and_sync_enabled_mods(&app, &state, &profile_id).await?;
 
     let has_mods = !enabled_mod_paths.is_empty();
     if has_mods {
@@ -665,42 +748,20 @@ pub async fn launch_gw1(
     role_override: Option<ServerRole>,
 ) -> Result<LaunchSessionOutcome, String> {
     let cfg = state.config.lock().map_err(map_err)?.clone();
-    let (enabled_mod_paths, enabled_mod_ids) = {
+    if !disable_mod_ids.is_empty() {
         let store = state.store.lock().map_err(map_err)?;
-        if !disable_mod_ids.is_empty() {
-            for id in &disable_mod_ids {
-                let _ = store.set_profile_mod_enabled(&profile_id, id, false);
-            }
+        for id in &disable_mod_ids {
+            let _ = store.set_profile_mod_enabled(&profile_id, id, false);
         }
-        let profile = store.get_profile(&profile_id).map_err(map_err)?;
-        let all_mods = store.list_mods().map_err(map_err)?;
-        let mut paths_vec = Vec::new();
-        let mut ids_vec = Vec::new();
-        let mut missing_names = Vec::new();
-        for entry in profile.mods.iter().filter(|e| e.enabled) {
-            if let Some(m) = all_mods.iter().find(|x| x.id == entry.mod_id) {
-                let full_path = state.paths.root.join(&m.source_relpath);
-                if !full_path.is_file() {
-                    missing_names.push(format!("{} ({})", m.name, m.source_relpath));
-                    continue;
-                }
-                paths_vec.push((full_path, m.sha256.clone()));
-                ids_vec.push(m.id.clone());
-            }
-        }
-        if !missing_names.is_empty()
-            && (cfg.active_mode != LaunchMode::OfficialEa || cfg.official_ea_modded)
-        {
-            return Err(format!(
-                "Enabled mod file(s) missing from portable folder: {}. Click Sync Mods in the Mods tab to download them from the mod-assets release, or disable them before launching.",
-                missing_names.join(", ")
-            ));
-        }
-        (paths_vec, ids_vec)
+    }
+    let needs_mods = cfg.active_mode != LaunchMode::OfficialEa || cfg.official_ea_modded;
+    let (enabled_mod_paths, enabled_mod_ids) = if needs_mods {
+        resolve_and_sync_enabled_mods(&app, &state, &profile_id).await?
+    } else {
+        (Vec::new(), Vec::new())
     };
 
-    let has_mods = !enabled_mod_paths.is_empty()
-        && (cfg.active_mode != LaunchMode::OfficialEa || cfg.official_ea_modded);
+    let has_mods = !enabled_mod_paths.is_empty() && needs_mods;
 
     if has_mods {
         compile_profile_if_needed(&app, &state, &cfg, &profile_id, &enabled_mod_paths).await?;

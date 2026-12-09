@@ -8,7 +8,7 @@ description: >-
 
 ## Key Format & Pipeline Rules
 1. **Parse Both `.fbmod` v4 and v5 (`crates/gw1-fbmod`)**:
-   - Validate magic `FROSTY\x00\x01` and support both format **v4** (e.g., `pvz-gw1-graveyard-ops-v1.1.fbmod`) and format **v5** (e.g., `FreshBloom.fbmod`, `PrivatePlayGW1.fbmod`, `GW1_fasterloadingtimes.fbmod`) targeting `PVZ.Main_Win64_Retail`.
+   - Validate magic `FROSTY\x00\x01` and support both format **v4** (e.g., `pvz-gw1-graveyard-ops.fbmod` / `pvz-gw1-graveyard-ops-v1.1.fbmod`) and format **v5** (e.g., `FreshBloom.fbmod`, `PrivatePlayGW1.fbmod`, `GW1_fasterloadingtimes.fbmod`) targeting `PVZ.Main_Win64_Retail`.
    - Extract metadata, embedded icon, and touched EBX/Res/Chunk asset manifests for zero-.NET UI display and static overlap warnings.
 2. **Headless `.NET 4.8` Worker (`sidecars/gw1-frosty-worker`)**:
    - Target `net48` strictly (pre-installed on Win 10/11); stage headless `FrostyToolsuiteGW1Linux` DLLs, `Profiles/PVZ1SDK.dll`, and `ThirdParty/*.dll` in `sidecars/gw1-frosty-worker/lib/` with `<Link>` copy rules so `.csproj` outputs flat `tools/` layout.

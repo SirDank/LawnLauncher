@@ -164,9 +164,11 @@ fn replace_file_from_part(part_path: &Path, dest_path: &Path) -> std::io::Result
     match fs::rename(part_path, dest_path) {
         Ok(()) => Ok(()),
         Err(err) if dest_path.exists() => {
+            #[cfg(windows)]
             if let Ok(meta) = fs::metadata(dest_path) {
                 let mut perms = meta.permissions();
                 if perms.readonly() {
+                    #[allow(clippy::permissions_set_readonly_false)]
                     perms.set_readonly(false);
                     let _ = fs::set_permissions(dest_path, perms);
                 }

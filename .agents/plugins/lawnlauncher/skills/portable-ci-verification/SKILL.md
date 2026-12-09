@@ -16,9 +16,9 @@ description: >-
    - `actionlint` (in GitHub CI `.github/workflows/*.yml`)
    - `build-sidecars` (`cargo build -p gw1-dinput8-proxy --release`, `dotnet build ...`, `--self-test` on Windows)
    - `cargo xtask gen-manifest --check-only`
-2. **Portable Packaging (`cargo xtask package-portable`)**:
-   - Ensure Git LFS objects (`assets/mods/core/*.fbmod`) are pulled (`lfs: true` in GitHub Actions) before packaging.
-   - Build Tauri strictly with `--no-bundle` (`bundle.active = false`) and enforce `<= 350 MiB` per mod / `<= 850 MiB` default ZIP caps (`assets/screenshots/` excluded from ZIP; `--first-party-only` stays `<= 50 MiB`).
+2. **Lightweight Portable Packaging (`cargo xtask package-portable`) & Mod Staging**:
+   - Portable CI (`ci.yml`) and app builds (`release-portable.yml`) do not require Git LFS (`lfs: false`); only `Publish Mod Assets` (`mod-assets-publish.yml`) and `cargo xtask stage-mod-assets` require `git lfs pull` (`lfs: true`) to stage unpacked `.fbmod` files (`<= 350 MiB` per mod) onto the standing `mod-assets` release.
+   - Build Tauri strictly with `--no-bundle` (`bundle.active = false`) and enforce the `<= 150 MiB` lightweight ZIP cap (zero `.fbmod` files or `assets/screenshots/` allowed in portable ZIPs; `--first-party-only` stays `<= 50 MiB`).
    - Fail immediately if any `*.msi` or `*-setup.exe` appears in `dist/`.
    - Generate `dist/SHA256SUMS.txt` alongside `lawnlauncher-<tag>-win64-portable.zip`.
 3. **Isolation Smoke Test (`cargo xtask verify-portable-isolation`)**:

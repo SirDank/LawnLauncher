@@ -58,7 +58,7 @@ LawnLauncher supports all four ways to play **Garden Warfare 1** cleanly from on
 
 ## Curated Core Pack & Native Tools
 
-Portable releases bundle the **Frosty GW1 SDK** and **4 native Win32 tool DLLs** offline while keeping the app ZIP lightweight (`< 150 MiB`). The **13 curated Core Pack `.fbmod` mods** are hosted individually (not zipped) with static filenames on the standing [`mod-assets`](https://github.com/SirDank/LawnLauncher/releases/tag/mod-assets) release: LawnLauncher downloads a mod only when it is missing locally or when its local SHA-256 digest differs from `mods-manifest.json`, so app updates never require re-downloading mods. Additional `.fbmod`, `.zip`, `.rar`, or `.7z` archives can be imported anytime via drag-and-drop or **Scan Downloads**.
+Portable releases bundle the **Frosty GW1 SDK** and **4 native Win32 tool DLLs** offline while keeping the app ZIP lightweight (`< 150 MiB`). The **13 curated Core Pack `.fbmod` mods** are hosted individually (not zipped) with static filenames on the standing [`mod-assets`](https://github.com/SirDank/LawnLauncher/releases/tag/mod-assets) release: LawnLauncher downloads a mod on startup, via **Sync Mods**, or automatically before launching if an enabled mod is missing or its local SHA-256 digest differs from `mods-manifest.json`, so app updates never require re-downloading mods. Additional `.fbmod`, `.zip`, `.rar`, or `.7z` archives can be imported anytime via drag-and-drop or **Scan Downloads**.
 
 ### Default Mod Presets
 
@@ -110,7 +110,7 @@ Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mod
 
 ## Quick Start (End Users)
 
-1. Download the latest `lawnlauncher-v1.0.1-win64-portable.zip` from [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases).
+1. Download the latest `lawnlauncher-v1.0.2-win64-portable.zip` from [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases).
 2. Extract to a writable folder outside `C:\Program Files\` (for example, `C:\Games\LawnLauncher\`).
 3. Run `lawnlauncher.exe`.
 4. Confirm your detected **Plants vs. Zombies: Garden Warfare 1** directory (`PVZ.Main_Win64_Retail.exe`), pick a mode (**Official EA**, **Offline AI**, **GardenGate**, or **Cypress**), and launch.

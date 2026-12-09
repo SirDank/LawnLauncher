@@ -12,7 +12,7 @@
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Copyright>Copyright (C) 2026 SirDank and LawnLauncher contributors; integrates FrostyToolsuite (CadeEvs / GalaxyEham / Twig6943) under GPL-3.0</Copyright>
   </PropertyGroup>
 

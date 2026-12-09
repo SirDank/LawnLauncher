@@ -27,4 +27,4 @@ Apply to UI labels, toasts, error messages, and Markdown documentation:
 - **Prefer direct verbs and concrete facts**: Write `"Pick a launch mode"` or `"Enter a player name to join"` instead of inflated phrasing like `"seamlessly configure your experience"`.
 - **Ban filler & hype**: Never use marketing clichés (`seamless`, `robust`, `comprehensive`, `cutting-edge`, `elevate`, `delve`, `streamline`, `effortless`, `next-generation`).
 - **Match user vocabulary**: In UI copy, explain what happens next in plain English (avoid internal filenames or implementation jargon unless a diagnostic log path is directly actionable, like `dinput8-proxy.log`).
-- **Keep docs synchronized with code**: Verify counts (e.g., 13 bundled Core Pack mods, 2 presets, 8 offline + 18 server presets), version tags, and CLI commands directly against source before finishing.
+- **Keep docs synchronized with code**: Verify counts (e.g., 13 curated Core Pack mods, 2 presets, 8 offline + 18 server presets), version tags, and CLI commands directly against source before finishing.

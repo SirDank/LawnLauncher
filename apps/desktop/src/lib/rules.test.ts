@@ -398,7 +398,7 @@ test("getNextRovingIndex wraps cleanly for horizontal, vertical, Home, and End k
   assert.equal(getNextRovingIndex(1, 4, "Enter"), null);
 });
 
-test("mockBackend reports v1.0.1 app version", () => {
+test("mockBackend reports v1.0.2 app version", () => {
   const boot = mockBackend.getBootstrap();
-  assert.equal(boot.app_version, "1.0.1");
+  assert.equal(boot.app_version, "1.0.2");
 });

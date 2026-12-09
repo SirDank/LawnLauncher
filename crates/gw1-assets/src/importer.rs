@@ -427,6 +427,13 @@ fn is_windows_reserved_stem(stem: &str) -> bool {
 }
 
 fn sanitize_filename(path: &Path) -> Result<String> {
+    if !path.has_root()
+        && path
+            .components()
+            .any(|c| matches!(c, std::path::Component::Prefix(_)))
+    {
+        return Err(AssetsError::Import("unsafe filename".into()));
+    }
     let name = path
         .file_name()
         .and_then(|n| n.to_str())

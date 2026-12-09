@@ -1,7 +1,7 @@
 {
   "name": "lawnlauncher",
   "displayName": "LawnLauncher Dev Kit",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Engineering rules, specialized skills (security hardening, Fluent 2 UI & accessibility, lean engineering & copy, Win32 proxy, Frosty GW1 pipeline, GPL compliance), and MCP toolbelt for LawnLauncher.",
   "author": "SirDank",
   "repository": "https://github.com/SirDank/LawnLauncher",

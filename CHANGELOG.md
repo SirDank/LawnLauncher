@@ -2,6 +2,13 @@
 
 All notable changes to **LawnLauncher** are documented in this file.
 
+## [1.0.2] - 2026-12-09
+
+### Mod Delivery, CI & Launch Reliability
+- **Auto-Sync Missing Mods on Launch**: `launch_gw1` and `start_cypress_server` now download missing `auto_on_setup` Core Pack mods from `mod-assets` (with SHA-256 verification and `frosty://progress` / `assets://progress` events) before compiling `ModData`, instead of failing on fresh lightweight installs or skipping missing files.
+- **Windows File & Clippy Fixes**: Rejected unrooted Windows drive prefixes (such as `C:drive.fbmod`) in `sanitize_filename` and cleared Clippy's `permissions_set_readonly_false` check in `replace_file_from_part`.
+- **Version & Contract Alignment**: Synchronized workspace manifests to `1.0.2` and aligned `AGENTS.md`, `THIRD-PARTY-NOTICES.md`, `README.md`, and plugin skills with the decoupled `<= 150 MiB` portable bundle + rolling `mod-assets` release flow.
+
 ## [1.0.1] - 2026-12-08
 
 ### Security & Reliability

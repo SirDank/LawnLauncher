@@ -17,7 +17,7 @@ description: >-
 
 ## 2. Preserve Intentional Repo Baseline (Do Not Revert)
 - Checked-in headless Frosty SDK (`sidecars/gw1-frosty-worker/lib/`, including `Profiles/PVZ1SDK.dll` and `Plugins/*.dll`) and `.gitignore` anchored `/profiles/`.
-- Committed third-party tool DLLs (`sidecars/tools/*.dll`) and all 13 curated Core Pack `.fbmod`s (`assets/mods/core/*.fbmod`, with the 2 large mods tracked via Git LFS), enforced below `850 MiB` ZIP / `350 MiB` per-mod caps by `crates/xtask` (`assets/screenshots/` excluded from ZIP).
+- Committed third-party tool DLLs (`sidecars/tools/*.dll`) bundled in the `<= 150 MiB` lightweight portable ZIP (with zero `.fbmod` files or `assets/screenshots/` included), plus all 13 curated Core Pack `.fbmod`s (`assets/mods/core/*.fbmod`, `<= 350 MiB` per mod with the 2 large mods tracked via Git LFS) staged under static filenames onto the standing `mod-assets` rolling release.
 - Root `LICENSE` (`GPL-3.0-only`), upstream copyright notices (`THIRD-PARTY-NOTICES.md`), and authoritative engineering contract in `AGENTS.md` (with `docs/` permanently removed).
 
 ## 3. Codebase-Wide Audit & Optimization Checklist
