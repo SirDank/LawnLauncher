@@ -20,7 +20,10 @@ const MAX_REMOTE_MANIFEST_BYTES: usize = 2 * 1024 * 1024;
 /// Legacy version-suffixed Core Pack filenames from v1.0.0/v1.0.1 portable bundles that are
 /// migrated in-place to static filenames so SHA-256 delta updates target stable paths.
 pub const LEGACY_CORE_MOD_RENAMES: &[(&str, &str)] = &[
-    ("gw2-abilities-in-gw1-v3.fbmod", "gw2-abilities-in-gw1.fbmod"),
+    (
+        "gw2-abilities-in-gw1-v3.fbmod",
+        "gw2-abilities-in-gw1.fbmod",
+    ),
     (
         "pvz-gw1-graveyard-ops-v1.1.fbmod",
         "pvz-gw1-graveyard-ops.fbmod",
@@ -352,9 +355,7 @@ impl ModsManifest {
                         Err(_) => {
                             if manifest_has_hash {
                                 update_available = match sha256_file(&full_path) {
-                                    Ok(actual) => {
-                                        !actual.eq_ignore_ascii_case(entry.sha256.trim())
-                                    }
+                                    Ok(actual) => !actual.eq_ignore_ascii_case(entry.sha256.trim()),
                                     Err(_) => true,
                                 };
                             }
@@ -711,7 +712,10 @@ mod tests {
             .exists());
 
         let mods = store.list_mods().unwrap();
-        let gw2 = mods.iter().find(|m| m.id == "gw2-abilities-in-gw1").unwrap();
+        let gw2 = mods
+            .iter()
+            .find(|m| m.id == "gw2-abilities-in-gw1")
+            .unwrap();
         assert!(gw2.installed);
         assert!(!gw2.update_available);
 

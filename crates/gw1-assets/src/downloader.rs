@@ -80,12 +80,20 @@ where
         if range_resp.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
             let _ = fs::remove_file(&part_path);
             existing_len = 0;
-            client.get(&validated_url).send().await?.error_for_status()?
+            client
+                .get(&validated_url)
+                .send()
+                .await?
+                .error_for_status()?
         } else {
             range_resp.error_for_status()?
         }
     } else {
-        client.get(&validated_url).send().await?.error_for_status()?
+        client
+            .get(&validated_url)
+            .send()
+            .await?
+            .error_for_status()?
     };
 
     let resumed = existing_len > 0 && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;

@@ -3,9 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use anyhow::{bail, Context, Result};
-use gw1_assets::manifest::{
-    is_safe_static_asset_filename, ModsManifest, LEGACY_CORE_MOD_RENAMES,
-};
+use gw1_assets::manifest::{is_safe_static_asset_filename, ModsManifest, LEGACY_CORE_MOD_RENAMES};
 use gw1_assets::MAX_RELEASE_ASSET_BYTES;
 use gw1_core::hash::sha256_file;
 use std::collections::HashSet;
@@ -561,10 +559,7 @@ fn stage_mod_assets(root: &Path, source_dir: Option<&Path>, out_dir: &Path) -> R
         .map(Path::to_path_buf)
         .unwrap_or_else(|| root.join("assets").join("mods").join("core"));
     if !src_dir.is_dir() {
-        bail!(
-            "mod source directory does not exist: {}",
-            src_dir.display()
-        );
+        bail!("mod source directory does not exist: {}", src_dir.display());
     }
 
     if out_dir.exists() {

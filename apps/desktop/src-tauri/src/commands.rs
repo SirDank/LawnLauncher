@@ -392,7 +392,9 @@ pub async fn refresh_mod_manifest(state: State<'_, SharedAppState>) -> Result<bo
         .map_err(map_err)?;
 
     let store = state.store.lock().map_err(map_err)?;
-    remote.sync_to_store(&state.paths, &store).map_err(map_err)?;
+    remote
+        .sync_to_store(&state.paths, &store)
+        .map_err(map_err)?;
     Ok(prev_revision.as_deref() != Some(remote.manifest_revision.as_str()))
 }
 
