@@ -110,7 +110,7 @@ Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mod
 
 ## Quick Start (End Users)
 
-1. Download the latest `lawnlauncher-v1.0.2-win64-portable.zip` from [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases).
+1. Download the latest `lawnlauncher-v1.0.3-win64-portable.zip` from [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases).
 2. Extract to a writable folder outside `C:\Program Files\` (for example, `C:\Games\LawnLauncher\`).
 3. Run `lawnlauncher.exe`.
 4. Confirm your detected **Plants vs. Zombies: Garden Warfare 1** directory (`PVZ.Main_Win64_Retail.exe`), pick a mode (**Official EA**, **Offline AI**, **GardenGate**, or **Cypress**), and launch.

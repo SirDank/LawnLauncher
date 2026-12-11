@@ -64,21 +64,35 @@ pub fn evaluate_guardrails(
                     (conflict_id.clone(), m.id.clone())
                 };
                 if seen_pairs.insert(pair.clone()) {
-                    let other_name = enabled_mods
-                        .iter()
-                        .find(|o| o.id == *conflict_id)
+                    let other = enabled_mods.iter().find(|o| o.id == *conflict_id).copied();
+                    let other_name = other
                         .map(|o| o.name.as_str())
                         .unwrap_or(conflict_id.as_str());
+                    let conflict_msg = [
+                        m.guardrails.warning_message.as_deref(),
+                        other.and_then(|o| o.guardrails.warning_message.as_deref()),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .find(|msg| {
+                        let lower = msg.to_ascii_lowercase();
+                        lower.contains("conflict")
+                            || lower.contains("overlap")
+                            || lower.contains(&other_name.to_ascii_lowercase())
+                            || lower.contains(&m.name.to_ascii_lowercase())
+                    })
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        format!(
+                            "{} and {} modify conflicting GW1 systems and should not be enabled together.",
+                            m.name, other_name
+                        )
+                    });
                     findings.push(GuardrailFinding {
                         code: format!("declared_conflict:{}:{}", pair.0, pair.1),
                         severity: GuardrailSeverity::Warning,
                         title: format!("Conflict: {} vs {}", m.name, other_name),
-                        message: m.guardrails.warning_message.clone().unwrap_or_else(|| {
-                            format!(
-                                "{} and {} modify conflicting GW1 systems.",
-                                m.name, other_name
-                            )
-                        }),
+                        message: conflict_msg,
                         affected_mod_ids: vec![pair.0.clone(), pair.1.clone()],
                         suggested_disable_ids: vec![pair.1],
                     });
@@ -87,11 +101,12 @@ pub fn evaluate_guardrails(
         }
     }
 
-    // 3. Static .fbmod EBX/Res/Chunk asset-overlap detection
+    // 3. Static .fbmod EBX/Res/Chunk asset-overlap detection (deduplicated per mod)
     let mut asset_owners: BTreeMap<&str, Vec<&ModRecord>> = BTreeMap::new();
     for m in enabled_mods {
-        for asset in &m.touched_assets {
-            asset_owners.entry(asset.as_str()).or_default().push(*m);
+        let unique_assets: BTreeSet<&str> = m.touched_assets.iter().map(String::as_str).collect();
+        for asset in unique_assets {
+            asset_owners.entry(asset).or_default().push(*m);
         }
     }
 
@@ -104,6 +119,9 @@ pub fn evaluate_guardrails(
             for j in (i + 1)..owners.len() {
                 let a = &owners[i].id;
                 let b = &owners[j].id;
+                if a == b {
+                    continue;
+                }
                 let pair = if a < b {
                     (a.clone(), b.clone())
                 } else {
@@ -299,5 +317,18 @@ mod tests {
             .iter()
             .all(|f| f.code.starts_with("declared_conflict:")
                 && f.severity == GuardrailSeverity::Warning));
+    }
+
+    #[test]
+    fn ignores_duplicate_touched_assets_within_a_single_mod() {
+        let dup_mod = sample_mod(
+            "single-mod",
+            "Single Mod",
+            false,
+            &[],
+            &["ebx:ui/hud/main.ebx", "ebx:ui/hud/main.ebx"],
+        );
+        let findings = evaluate_guardrails(LaunchMode::OfflineAi, &[&dup_mod], false);
+        assert!(findings.is_empty());
     }
 }

@@ -67,7 +67,7 @@ pub fn prepare_safe_moddata_tree(game_dir: &Path, profile_moddata_dir: &Path) ->
 /// - `Update\Patch` and `Update\Patch\Data` are always REAL directories so Frosty writes fresh
 ///   patched catalogs/superbundles without mutating stock GW1 files.
 /// - Non-`Patch` DLC subfolders (e.g. `Update\GardenVariety`, `Update\ZombossDown`, etc.) that
-///   contain no top-level mutable catalogs can be junctioned directly with 0-UAC.
+///   contain no mutable catalogs anywhere in their subtree can be junctioned directly with 0-UAC.
 fn mirror_update_tree(src_update: &Path, dst_update: &Path) -> Result<()> {
     for entry_res in fs::read_dir(src_update)? {
         let entry = entry_res?;
@@ -158,13 +158,34 @@ fn mirror_tree_read_only_leaves(src_dir: &Path, dst_dir: &Path, depth: usize) ->
     Ok(())
 }
 
+const MAX_CATALOG_SCAN_DEPTH: usize = 8;
+
 fn dir_contains_mutable_catalogs(dir: &Path) -> bool {
+    dir_contains_mutable_catalogs_depth(dir, 0)
+}
+
+fn dir_contains_mutable_catalogs_depth(dir: &Path, depth: usize) -> bool {
+    if depth > MAX_CATALOG_SCAN_DEPTH {
+        return true;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return true;
     };
-    for entry in entries.flatten() {
+    for entry_res in entries {
+        let Ok(entry) = entry_res else {
+            return true;
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_mutable_catalog(&name) {
+            return true;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            return true;
+        };
+        if file_type.is_symlink() {
+            return true;
+        }
+        if file_type.is_dir() && dir_contains_mutable_catalogs_depth(&entry.path(), depth + 1) {
             return true;
         }
     }
@@ -355,5 +376,34 @@ mod tests {
         assert!(game_dir.join("Data").join("layout.toc").is_file());
         assert!(update_patch_data.join("layout.toc").is_file());
         assert!(update_dlc.join("dlc_blob.cas").is_file());
+    }
+
+    #[test]
+    fn does_not_junction_dlc_directory_with_nested_mutable_catalog() {
+        let tmp = tempdir().unwrap();
+        let game_dir = tmp.path().join("GW1");
+        let base_data = game_dir.join("Data");
+        let dlc_data = game_dir.join("Update").join("GardenVariety").join("Data");
+        fs::create_dir_all(&base_data).unwrap();
+        fs::create_dir_all(&dlc_data).unwrap();
+        fs::write(dlc_data.join("layout.toc"), b"stock_dlc_toc").unwrap();
+        fs::write(dlc_data.join("cas_01.cas"), b"stock_dlc_cas").unwrap();
+
+        let moddata_profile = game_dir.join("ModData").join("official-ea");
+        prepare_safe_moddata_tree(&game_dir, &moddata_profile).unwrap();
+
+        let mod_dlc = moddata_profile.join("Update").join("GardenVariety");
+        assert!(!is_reparse_or_symlink(&mod_dlc));
+        assert!(!mod_dlc.join("Data").join("layout.toc").exists());
+        assert!(mod_dlc.join("Data").join("cas_01.cas").is_file());
+
+        fs::write(mod_dlc.join("Data").join("layout.toc"), b"modded_dlc_toc").unwrap();
+        assert_eq!(
+            fs::read(dlc_data.join("layout.toc")).unwrap(),
+            b"stock_dlc_toc"
+        );
+
+        remove_junction_safe(&moddata_profile).unwrap();
+        assert!(dlc_data.join("layout.toc").is_file());
     }
 }

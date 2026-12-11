@@ -40,8 +40,22 @@ namespace LawnLauncher.FrostyWorker
                 var modsJsonPath = GetArg(args, "--mods-json");
 
                 var modPaths = new List<string>();
-                if (!string.IsNullOrEmpty(modsJsonPath) && File.Exists(modsJsonPath))
+                if (modsJsonPath != null && modsJsonPath.Length > 0)
                 {
+                    if (!File.Exists(modsJsonPath))
+                    {
+                        NdjsonProtocol.Emit(new NdjsonEvent
+                        {
+                            EventType = "error",
+                            Stage = "args",
+                            Percent = 100,
+                            Ok = false,
+                            Message = $"--mods-json file not found: {modsJsonPath}",
+                            Error = "mods_json_not_found"
+                        });
+                        return 2;
+                    }
+
                     try
                     {
                         var serializer = new JavaScriptSerializer();

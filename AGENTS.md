@@ -1,6 +1,6 @@
 # LawnLauncher Engineering Contract
 
-Authoritative specification for **LawnLauncher v1.0.2** — portable Plants vs. Zombies: Garden Warfare 1 (`PVZ.Main_Win64_Retail.exe`) launcher and mod manager under **GPL-3.0-only**. See [`README.md`](README.md) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) for user setup, mod catalog, and license boundaries.
+Authoritative specification for **LawnLauncher v1.0.3** — portable Plants vs. Zombies: Garden Warfare 1 (`PVZ.Main_Win64_Retail.exe`) launcher and mod manager under **GPL-3.0-only**. See [`README.md`](README.md) and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) for user setup, mod catalog, and license boundaries.
 
 ## Non-Negotiable Invariants
 1. **Identity & License**: Project/binary is `LawnLauncher` (`lawnlauncher.exe`) under **GPL-3.0**. Preserve all upstream GPL copyright notices across FrostyToolsuite, GardenGate, and Cypress code.

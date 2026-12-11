@@ -74,6 +74,29 @@ export function autoSortProfileEntries(
     .map((entry, idx) => ({ ...entry, load_order: idx }));
 }
 
+/**
+ * Moves an enabled mod one slot earlier (`-1`) or later (`+1`) strictly among
+ * enabled mods, returning the full ordered mod ID list (enabled mods followed
+ * by disabled mods) or `null` when the move is out of bounds.
+ */
+export function reorderEnabledModIds(
+  entries: ProfileModEntry[],
+  modId: string,
+  direction: -1 | 1
+): string[] | null {
+  const sorted = [...entries].sort((a, b) => a.load_order - b.load_order);
+  const enabled = sorted.filter((e) => e.enabled).map((e) => e.mod_id);
+  const disabled = sorted.filter((e) => !e.enabled).map((e) => e.mod_id);
+
+  const idx = enabled.indexOf(modId);
+  if (idx < 0) return null;
+  const target = idx + direction;
+  if (target < 0 || target >= enabled.length) return null;
+
+  [enabled[idx], enabled[target]] = [enabled[target], enabled[idx]];
+  return [...enabled, ...disabled];
+}
+
 export function filterAndSortMods(
   mods: ModRecord[],
   profile: ModProfile | null,

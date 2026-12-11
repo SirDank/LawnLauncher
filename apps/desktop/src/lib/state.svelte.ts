@@ -29,10 +29,12 @@ import {
   stopCypressServer as stopCypressServerIpc,
   toggleProfileMod
 } from "./ipc";
+import { ConfigSaveQueue } from "./configQueue";
 import {
   collectAutoSetupAssetIds,
   countPendingModSyncs,
   getExternalSourceLabel,
+  reorderEnabledModIds,
   resolveEffectiveAccent,
   shouldShowLkgRollbackBanner
 } from "./rules";
@@ -116,6 +118,21 @@ class LauncherStore {
 
   toast = $state<ToastNotice | null>(null);
   private toastCounter = 0;
+  private lastRefreshedSessionId: string | null = null;
+  private postLaunchRefreshPromise: Promise<void> | null = null;
+  private readonly configQueue = new ConfigSaveQueue<AppConfig>({
+    save: (next) => saveAppConfig(next),
+    debounceMs: 220,
+    onSaved: (saved, isLatest) => {
+      if (isLatest && this.bootstrap) {
+        this.bootstrap = { ...this.bootstrap, config: saved };
+        this.applyThemeTokens();
+      }
+    },
+    onError: (err) => {
+      this.notify("error", `Failed to save settings: ${String(err)}`);
+    }
+  });
 
   isDesktop = $derived(isTauriRuntime());
 
@@ -190,6 +207,24 @@ class LauncherStore {
     this.bootstrap
       ? countPendingModSyncs(this.bootstrap.mods)
       : { missing: 0, outdated: 0, total: 0 }
+  );
+
+  updateBlockedReason = $derived<string | null>(
+    (() => {
+      if (!this.updateCheck?.update_available) return null;
+      if (this.updatingApp) return "Update is already in progress.";
+      if (this.launching || this.startingCypressServer || this.cypressServer.running) {
+        return "Stop any active GW1 launch or Cypress server before applying an update.";
+      }
+      if (!this.updateCheck.zip_url || !this.updateCheck.sha256sums_url) {
+        return "Portable ZIP and SHA256SUMS.txt are not attached to this release yet.";
+      }
+      return null;
+    })()
+  );
+
+  canApplyUpdate = $derived<boolean>(
+    Boolean(this.updateCheck?.update_available) && this.updateBlockedReason === null
   );
 
   async init() {
@@ -345,16 +380,20 @@ class LauncherStore {
 
   async setTheme(theme: ThemePreference) {
     if (!this.bootstrap) return;
-    const updated = await saveAppConfig({ ...this.bootstrap.config, theme });
-    this.bootstrap = { ...this.bootstrap, config: updated };
+    const merged: AppConfig = { ...this.bootstrap.config, theme };
+    this.bootstrap = { ...this.bootstrap, config: merged };
     this.applyThemeTokens();
+    this.configQueue.enqueue(merged);
+    await this.configQueue.flush();
   }
 
   async setAccent(accent: AccentPreference) {
     if (!this.bootstrap) return;
-    const updated = await saveAppConfig({ ...this.bootstrap.config, accent });
-    this.bootstrap = { ...this.bootstrap, config: updated };
+    const merged: AppConfig = { ...this.bootstrap.config, accent };
+    this.bootstrap = { ...this.bootstrap, config: merged };
     this.applyThemeTokens();
+    this.configQueue.enqueue(merged);
+    await this.configQueue.flush();
   }
 
   setPreviewAccent(accentHex: string, accentLightHex: string) {
@@ -368,9 +407,14 @@ class LauncherStore {
 
   async selectMode(mode: LaunchMode) {
     if (!this.bootstrap) return;
-    await setModeAndProfile(mode);
-    this.bootstrap = await getBootstrapState();
-    this.editingProfileId = this.activeProfileId;
+    try {
+      await this.configQueue.flush();
+      await setModeAndProfile(mode);
+      this.bootstrap = await getBootstrapState();
+      this.editingProfileId = this.activeProfileId;
+    } catch (err) {
+      this.notify("error", `Failed to switch mode: ${String(err)}`);
+    }
   }
 
   selectEditingProfile(profileId: string) {
@@ -382,11 +426,15 @@ class LauncherStore {
     this.activeTab = "mods";
   }
 
-  async updateConfig(patch: Partial<AppConfig>) {
+  updateConfig(patch: Partial<AppConfig>) {
     if (!this.bootstrap) return;
     const merged: AppConfig = { ...this.bootstrap.config, ...patch };
-    const saved = await saveAppConfig(merged);
-    this.bootstrap = { ...this.bootstrap, config: saved };
+    this.bootstrap = { ...this.bootstrap, config: merged };
+    this.configQueue.enqueue(merged);
+  }
+
+  async flushPendingConfigSaves() {
+    await this.configQueue.flush();
   }
 
   async toggleMod(mod: ModRecord, enabled: boolean, confirmedMutator = false) {
@@ -428,8 +476,12 @@ class LauncherStore {
       if (!ok) return;
     }
 
-    const updatedProfile = await toggleProfileMod(targetProfile.id, mod.id, enabled);
-    this.replaceProfile(updatedProfile);
+    try {
+      const updatedProfile = await toggleProfileMod(targetProfile.id, mod.id, enabled);
+      this.replaceProfile(updatedProfile);
+    } catch (err) {
+      this.notify("error", `Failed to update ${mod.name}: ${String(err)}`);
+    }
   }
 
   async openExternalModPage(mod: ModRecord) {
@@ -490,24 +542,26 @@ class LauncherStore {
   async moveModOrder(modId: string, direction: -1 | 1) {
     const targetProfile = this.editingProfile;
     if (!targetProfile) return;
-    const ordered = [...targetProfile.mods]
-      .sort((a, b) => a.load_order - b.load_order)
-      .map((m) => m.mod_id);
-    const idx = ordered.indexOf(modId);
-    if (idx < 0) return;
-    const target = idx + direction;
-    if (target < 0 || target >= ordered.length) return;
-    [ordered[idx], ordered[target]] = [ordered[target], ordered[idx]];
-    const updated = await reorderProfileMods(targetProfile.id, ordered);
-    this.replaceProfile(updated);
+    const ordered = reorderEnabledModIds(targetProfile.mods, modId, direction);
+    if (!ordered) return;
+    try {
+      const updated = await reorderProfileMods(targetProfile.id, ordered);
+      this.replaceProfile(updated);
+    } catch (err) {
+      this.notify("error", `Failed to reorder mods: ${String(err)}`);
+    }
   }
 
   async autoSortMods() {
     const targetProfile = this.editingProfile;
     if (!targetProfile) return;
-    const updated = await autoSortProfileModsIpc(targetProfile.id);
-    this.replaceProfile(updated);
-    this.notify("info", `Auto-sorted load order for "${updated.name}" by layer priority.`);
+    try {
+      const updated = await autoSortProfileModsIpc(targetProfile.id);
+      this.replaceProfile(updated);
+      this.notify("info", `Auto-sorted load order for "${updated.name}" by layer priority.`);
+    } catch (err) {
+      this.notify("error", `Failed to auto-sort mods: ${String(err)}`);
+    }
   }
 
   async resetEditingProfileToDefaults() {
@@ -603,20 +657,28 @@ class LauncherStore {
         return;
       }
     }
-    const updated = await toggleProfileMod(this.activeProfile.id, mod.id, enabled);
-    this.replaceProfile(updated);
-    this.notify(
-      "info",
-      enabled
-        ? "AI Bots enabled (Max · 24v24 via PrivatePlayGW1)."
-        : "AI Bots disabled for this preset."
-    );
+    try {
+      const updated = await toggleProfileMod(this.activeProfile.id, mod.id, enabled);
+      this.replaceProfile(updated);
+      this.notify(
+        "info",
+        enabled
+          ? "AI Bots enabled (Max · 24v24 via PrivatePlayGW1)."
+          : "AI Bots disabled for this preset."
+      );
+    } catch (err) {
+      this.notify("error", `Failed to toggle AI Bots: ${String(err)}`);
+    }
   }
 
   async refreshCypressServerStatus() {
     if (!this.bootstrap) return;
-    const status = await getCypressServerStatus();
-    this.bootstrap = { ...this.bootstrap, cypress_server: status };
+    try {
+      const status = await getCypressServerStatus();
+      this.bootstrap = { ...this.bootstrap, cypress_server: status };
+    } catch (err) {
+      this.notify("error", `Failed to refresh Cypress server status: ${String(err)}`);
+    }
   }
 
   async startCypressServer(): Promise<boolean> {
@@ -629,6 +691,7 @@ class LauncherStore {
       message: "Starting managed Cypress Dedicated Server..."
     };
     try {
+      await this.configQueue.flush();
       const status = await startCypressServerIpc((ev) => {
         this.frostyProgress = ev;
       });
@@ -685,6 +748,9 @@ class LauncherStore {
   async requestLaunch(roleOverride?: ServerRole | null) {
     if (!this.bootstrap || !this.activeProfile || this.launching) return;
 
+    await this.configQueue.flush();
+    if (!this.bootstrap || !this.activeProfile) return;
+
     const effectiveRole: ServerRole | null =
       roleOverride ??
       (this.activeMode === "gardengate"
@@ -721,13 +787,18 @@ class LauncherStore {
     const skipModGuardrails =
       this.activeMode === "official_ea" && !this.bootstrap.config.official_ea_modded;
     if (!skipModGuardrails) {
-      const findings = await evaluateLaunchGuardrails(this.activeMode, this.activeProfile.id);
-      const actionable = findings.filter(
-        (f) => f.severity === "warning" || f.severity === "critical"
-      );
-      if (actionable.length > 0) {
-        this.pendingGuardrails = findings;
-        this.pendingLaunchRole = effectiveRole;
+      try {
+        const findings = await evaluateLaunchGuardrails(this.activeMode, this.activeProfile.id);
+        const actionable = findings.filter(
+          (f) => f.severity === "warning" || f.severity === "critical"
+        );
+        if (actionable.length > 0) {
+          this.pendingGuardrails = findings;
+          this.pendingLaunchRole = effectiveRole;
+          return;
+        }
+      } catch (err) {
+        this.notify("error", `Pre-launch compatibility check failed: ${String(err)}`);
         return;
       }
     }
@@ -777,10 +848,7 @@ class LauncherStore {
         roleOverride
       );
       this.lastSessionOutcome = outcome;
-
-      this.bootstrap = await getBootstrapState();
-      this.diagnostics = await getDiagnostics();
-      this.logContent = await getLogTail(this.selectedLog);
+      await this.refreshAfterLaunchOutcome(outcome);
 
       this.notify(
         outcome.proxy_status && !outcome.proxy_status.ok ? "warning" : "success",
@@ -800,22 +868,59 @@ class LauncherStore {
     }
   }
 
+  private async refreshAfterLaunchOutcome(outcome: LaunchSessionOutcome) {
+    if (this.lastRefreshedSessionId === outcome.session_id) {
+      return;
+    }
+    if (this.postLaunchRefreshPromise) {
+      await this.postLaunchRefreshPromise;
+      if (this.lastRefreshedSessionId === outcome.session_id) {
+        return;
+      }
+    }
+    this.lastRefreshedSessionId = outcome.session_id;
+    const refresh = (async () => {
+      const [bootstrap, diagnostics, logContent] = await Promise.all([
+        getBootstrapState(),
+        getDiagnostics(),
+        getLogTail(this.selectedLog)
+      ]);
+      this.bootstrap = bootstrap;
+      this.diagnostics = diagnostics;
+      this.logContent = logContent;
+    })();
+    this.postLaunchRefreshPromise = refresh;
+    try {
+      await refresh;
+    } finally {
+      if (this.postLaunchRefreshPromise === refresh) {
+        this.postLaunchRefreshPromise = null;
+      }
+    }
+  }
+
   async handleLaunchFinishedEvent(outcome: LaunchSessionOutcome) {
     this.lastSessionOutcome = outcome;
-    this.bootstrap = await getBootstrapState();
-    this.diagnostics = await getDiagnostics();
-    this.logContent = await getLogTail(this.selectedLog);
+    try {
+      await this.refreshAfterLaunchOutcome(outcome);
+    } catch (err) {
+      this.notify("error", `Failed to refresh session state: ${String(err)}`);
+    }
   }
 
   async dismissSessionBanner() {
     this.lastSessionOutcome = null;
-    await dismissLastSessionOutcome();
-    if (this.bootstrap) {
-      this.bootstrap = {
-        ...this.bootstrap,
-        last_session_outcome: null,
-        last_launch_error: null
-      };
+    try {
+      await dismissLastSessionOutcome();
+      if (this.bootstrap) {
+        this.bootstrap = {
+          ...this.bootstrap,
+          last_session_outcome: null,
+          last_launch_error: null
+        };
+      }
+    } catch (err) {
+      this.notify("error", `Failed to dismiss session banner: ${String(err)}`);
     }
   }
 
@@ -905,14 +1010,26 @@ class LauncherStore {
   }
 
   async refreshDiagnostics() {
-    this.diagnostics = await getDiagnostics();
-    this.logContent = await getLogTail(this.selectedLog);
-    this.notify("info", "Health checks refreshed.");
+    try {
+      const [diagnostics, logContent] = await Promise.all([
+        getDiagnostics(),
+        getLogTail(this.selectedLog)
+      ]);
+      this.diagnostics = diagnostics;
+      this.logContent = logContent;
+      this.notify("info", "Health checks refreshed.");
+    } catch (err) {
+      this.notify("error", `Failed to refresh diagnostics: ${String(err)}`);
+    }
   }
 
   async switchLog(logName: LogFileName) {
     this.selectedLog = logName;
-    this.logContent = await getLogTail(logName);
+    try {
+      this.logContent = await getLogTail(logName);
+    } catch (err) {
+      this.notify("error", `Failed to read ${logName}: ${String(err)}`);
+    }
   }
 
   async openCypressServerLogs() {
@@ -933,31 +1050,49 @@ class LauncherStore {
 
   async rollbackLkg() {
     if (!this.activeProfile) return;
-    const restored: LkgSnapshot | null = await rollbackLkgProfile(this.activeProfile.id);
-    if (!restored) {
-      this.notify("warning", "No Last-Known-Good snapshot exists for this profile yet.");
-      return;
+    try {
+      const restored: LkgSnapshot | null = await rollbackLkgProfile(this.activeProfile.id);
+      if (!restored) {
+        this.notify("warning", "No Last-Known-Good snapshot exists for this profile yet.");
+        return;
+      }
+      const profileName = this.activeProfile.name;
+      this.bootstrap = await getBootstrapState();
+      this.notify(
+        "success",
+        `Restored "${profileName}" to LKG snapshot (${restored.enabled_mod_ids.length} mod(s)).`
+      );
+    } catch (err) {
+      this.notify("error", `LKG rollback failed: ${String(err)}`);
     }
-    this.bootstrap = await getBootstrapState();
-    this.notify(
-      "success",
-      `Restored "${this.activeProfile.name}" to LKG snapshot (${restored.enabled_mod_ids.length} mod(s)).`
-    );
   }
 
   async panicReset() {
-    const report = await runPanicVanillaReset();
-    this.diagnostics = await getDiagnostics();
-    this.logContent = await getLogTail(this.selectedLog);
-    this.notify("success", report.summary);
+    try {
+      const report = await runPanicVanillaReset();
+      const [diagnostics, logContent] = await Promise.all([
+        getDiagnostics(),
+        getLogTail(this.selectedLog)
+      ]);
+      this.diagnostics = diagnostics;
+      this.logContent = logContent;
+      this.notify("success", report.summary);
+    } catch (err) {
+      this.notify("error", `Panic Vanilla Reset failed: ${String(err)}`);
+    }
   }
 
   async pickGameDirectory() {
-    const picked = await pickGw1Folder();
-    if (!picked || !this.bootstrap) return;
-    await this.updateConfig({ gw1_install_dir: picked });
-    this.diagnostics = await getDiagnostics();
-    this.notify("success", `Updated GW1 install path to ${picked}.`);
+    try {
+      const picked = await pickGw1Folder();
+      if (!picked || !this.bootstrap) return;
+      this.updateConfig({ gw1_install_dir: picked });
+      await this.configQueue.flush();
+      this.diagnostics = await getDiagnostics();
+      this.notify("success", `Updated GW1 install path to ${picked}.`);
+    } catch (err) {
+      this.notify("error", `Failed to update GW1 install path: ${String(err)}`);
+    }
   }
 
   async checkAppUpdateOnStartup() {
@@ -991,8 +1126,13 @@ class LauncherStore {
 
   async applyUpdate() {
     if (this.updatingApp) return;
+    if (this.updateBlockedReason) {
+      this.notify("warning", this.updateBlockedReason);
+      return;
+    }
     this.updatingApp = true;
     try {
+      await this.configQueue.flush();
       const nextVer = await applyAppUpdate(
         this.updateCheck?.zip_url,
         this.updateCheck?.sha256sums_url

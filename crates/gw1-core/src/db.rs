@@ -31,6 +31,7 @@ impl StateStore {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(db_path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let store = Self { conn };
@@ -38,6 +39,23 @@ impl StateStore {
         store.seed_default_profiles()?;
         store.migrate_legacy_profiles()?;
         Ok(store)
+    }
+
+    fn with_transaction<T, F>(&self, op: F) -> Result<T>
+    where
+        F: FnOnce(&Connection) -> Result<T>,
+    {
+        self.conn.execute_batch("BEGIN IMMEDIATE;")?;
+        match op(&self.conn) {
+            Ok(val) => {
+                self.conn.execute_batch("COMMIT;")?;
+                Ok(val)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                Err(err)
+            }
+        }
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -151,56 +169,57 @@ impl StateStore {
     fn migrate_legacy_profiles(&self) -> Result<()> {
         const LEGACY_PRIVATE_IDS: [&str; 3] = ["offline-ai", "gardengate-coop", "cypress-host"];
 
-        let private_mod_count: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM profile_mods WHERE profile_id = ?1",
-            params![PRIVATE_PROFILE_ID],
-            |r| r.get(0),
-        )?;
+        self.with_transaction(|conn| {
+            let private_mod_count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM profile_mods WHERE profile_id = ?1",
+                params![PRIVATE_PROFILE_ID],
+                |r| r.get(0),
+            )?;
 
-        if private_mod_count == 0 {
-            for legacy_id in LEGACY_PRIVATE_IDS {
-                let legacy_count: i64 = self.conn.query_row(
-                    "SELECT COUNT(*) FROM profile_mods WHERE profile_id = ?1",
-                    params![legacy_id],
-                    |r| r.get(0),
-                )?;
-                if legacy_count > 0 {
-                    self.conn.execute(
-                        r#"
-                        INSERT OR IGNORE INTO profile_mods (profile_id, mod_id, enabled, load_order)
-                        SELECT ?1, mod_id, enabled, load_order
-                        FROM profile_mods
-                        WHERE profile_id = ?2
-                        "#,
-                        params![PRIVATE_PROFILE_ID, legacy_id],
+            if private_mod_count == 0 {
+                for legacy_id in LEGACY_PRIVATE_IDS {
+                    let legacy_count: i64 = conn.query_row(
+                        "SELECT COUNT(*) FROM profile_mods WHERE profile_id = ?1",
+                        params![legacy_id],
+                        |r| r.get(0),
                     )?;
-                    break;
+                    if legacy_count > 0 {
+                        conn.execute(
+                            r#"
+                            INSERT OR IGNORE INTO profile_mods (profile_id, mod_id, enabled, load_order)
+                            SELECT ?1, mod_id, enabled, load_order
+                            FROM profile_mods
+                            WHERE profile_id = ?2
+                            "#,
+                            params![PRIVATE_PROFILE_ID, legacy_id],
+                        )?;
+                        break;
+                    }
                 }
             }
-        }
 
-        self.conn.execute(
-            r#"
-            UPDATE lkg_snapshots
-            SET profile_id = ?1
-            WHERE profile_id IN ('offline-ai', 'gardengate-coop', 'cypress-host')
-            "#,
-            params![PRIVATE_PROFILE_ID],
-        )?;
+            conn.execute(
+                r#"
+                UPDATE lkg_snapshots
+                SET profile_id = ?1
+                WHERE profile_id IN ('offline-ai', 'gardengate-coop', 'cypress-host')
+                "#,
+                params![PRIVATE_PROFILE_ID],
+            )?;
 
-        for legacy_id in LEGACY_PRIVATE_IDS {
-            self.conn.execute(
-                "DELETE FROM build_cache WHERE profile_id = ?1",
-                params![legacy_id],
-            )?;
-            self.conn.execute(
-                "DELETE FROM profile_mods WHERE profile_id = ?1",
-                params![legacy_id],
-            )?;
-            self.conn
-                .execute("DELETE FROM profiles WHERE id = ?1", params![legacy_id])?;
-        }
-        Ok(())
+            for legacy_id in LEGACY_PRIVATE_IDS {
+                conn.execute(
+                    "DELETE FROM build_cache WHERE profile_id = ?1",
+                    params![legacy_id],
+                )?;
+                conn.execute(
+                    "DELETE FROM profile_mods WHERE profile_id = ?1",
+                    params![legacy_id],
+                )?;
+                conn.execute("DELETE FROM profiles WHERE id = ?1", params![legacy_id])?;
+            }
+            Ok(())
+        })
     }
 
     pub fn upsert_mod(&self, record: &ModRecord) -> Result<()> {
@@ -384,6 +403,7 @@ impl StateStore {
         mod_id: &str,
         enabled: bool,
     ) -> Result<()> {
+        validate_profile_id(profile_id)?;
         let next_order: i64 = self.conn.query_row(
             "SELECT COALESCE(MAX(load_order), -1) + 1 FROM profile_mods WHERE profile_id = ?1",
             params![profile_id],
@@ -414,13 +434,16 @@ impl StateStore {
         profile_id: &str,
         ordered_mod_ids: &[String],
     ) -> Result<()> {
-        for (idx, mod_id) in ordered_mod_ids.iter().enumerate() {
-            self.conn.execute(
-                "UPDATE profile_mods SET load_order = ?1 WHERE profile_id = ?2 AND mod_id = ?3",
-                params![idx as i64, profile_id, mod_id],
-            )?;
-        }
-        Ok(())
+        validate_profile_id(profile_id)?;
+        self.with_transaction(|conn| {
+            for (idx, mod_id) in ordered_mod_ids.iter().enumerate() {
+                conn.execute(
+                    "UPDATE profile_mods SET load_order = ?1 WHERE profile_id = ?2 AND mod_id = ?3",
+                    params![idx as i64, profile_id, mod_id],
+                )?;
+            }
+            Ok(())
+        })
     }
 
     /// Re-sorts a profile's mods by recommended Frosty layer priority (`enabled` mods first in
@@ -462,13 +485,14 @@ impl StateStore {
     pub fn prune_removed_manifest_mods(&self, keep_ids: &[&str]) -> Result<()> {
         let keep: HashSet<&str> = keep_ids.iter().copied().collect();
         let existing = self.list_mods()?;
-        for m in existing {
-            if !m.local_import && !keep.contains(m.id.as_str()) {
-                self.conn
-                    .execute("DELETE FROM mods WHERE id = ?1", params![m.id])?;
+        self.with_transaction(|conn| {
+            for m in existing {
+                if !m.local_import && !keep.contains(m.id.as_str()) {
+                    conn.execute("DELETE FROM mods WHERE id = ?1", params![m.id])?;
+                }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     pub fn record_lkg_snapshot(
@@ -478,6 +502,7 @@ impl StateStore {
         session_duration_secs: u64,
         enabled_mod_ids: &[String],
     ) -> Result<LkgSnapshot> {
+        validate_profile_id(profile_id)?;
         let snapshot = LkgSnapshot {
             id: Uuid::new_v4().to_string(),
             profile_id: profile_id.to_string(),
@@ -505,6 +530,7 @@ impl StateStore {
     }
 
     pub fn latest_lkg_snapshot(&self, profile_id: &str) -> Result<Option<LkgSnapshot>> {
+        validate_profile_id(profile_id)?;
         let row: Option<(String, String, String, String, i64, String)> = self
             .conn
             .query_row(
@@ -542,23 +568,41 @@ impl StateStore {
     }
 
     pub fn restore_lkg_snapshot(&self, profile_id: &str) -> Result<Option<LkgSnapshot>> {
-        let Some(snapshot) = self.latest_lkg_snapshot(profile_id)? else {
+        validate_profile_id(profile_id)?;
+        let Some(mut snapshot) = self.latest_lkg_snapshot(profile_id)? else {
             return Ok(None);
         };
-        self.conn.execute(
-            "UPDATE profile_mods SET enabled = 0 WHERE profile_id = ?1",
-            params![profile_id],
-        )?;
-        for (idx, mod_id) in snapshot.enabled_mod_ids.iter().enumerate() {
-            self.conn.execute(
-                r#"
-                INSERT INTO profile_mods (profile_id, mod_id, enabled, load_order)
-                VALUES (?1, ?2, 1, ?3)
-                ON CONFLICT(profile_id, mod_id) DO UPDATE SET enabled = 1, load_order = excluded.load_order
-                "#,
-                params![profile_id, mod_id, idx as i64],
+        let restored_ids = self.with_transaction(|conn| {
+            conn.execute(
+                "UPDATE profile_mods SET enabled = 0 WHERE profile_id = ?1",
+                params![profile_id],
             )?;
-        }
+            let mut applied = Vec::new();
+            for mod_id in &snapshot.enabled_mod_ids {
+                let exists: Option<i32> = conn
+                    .query_row(
+                        "SELECT 1 FROM mods WHERE id = ?1",
+                        params![mod_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                if exists.is_none() {
+                    continue;
+                }
+                let order = applied.len() as i64;
+                conn.execute(
+                    r#"
+                    INSERT INTO profile_mods (profile_id, mod_id, enabled, load_order)
+                    VALUES (?1, ?2, 1, ?3)
+                    ON CONFLICT(profile_id, mod_id) DO UPDATE SET enabled = 1, load_order = excluded.load_order
+                    "#,
+                    params![profile_id, mod_id, order],
+                )?;
+                applied.push(mod_id.clone());
+            }
+            Ok(applied)
+        })?;
+        snapshot.enabled_mod_ids = restored_ids;
         Ok(Some(snapshot))
     }
 
@@ -728,5 +772,38 @@ mod tests {
             .get_build_fingerprint("offline-ai")
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn restore_lkg_snapshot_skips_removed_mods_without_losing_remaining_mods() {
+        let store = StateStore::open_in_memory().unwrap();
+        store.upsert_mod(&sample_mod("mod-a")).unwrap();
+        store.upsert_mod(&sample_mod("mod-b")).unwrap();
+        store
+            .record_lkg_snapshot(
+                PRIVATE_PROFILE_ID,
+                LaunchMode::OfflineAi,
+                95,
+                &["mod-a".into(), "removed-mod".into(), "mod-b".into()],
+            )
+            .unwrap();
+
+        let restored = store
+            .restore_lkg_snapshot(PRIVATE_PROFILE_ID)
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored.enabled_mod_ids, vec!["mod-a", "mod-b"]);
+
+        let profile = store.get_profile(PRIVATE_PROFILE_ID).unwrap();
+        let enabled: Vec<&str> = profile
+            .mods
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| m.mod_id.as_str())
+            .collect();
+        assert_eq!(enabled, vec!["mod-a", "mod-b"]);
+        assert!(store
+            .set_profile_mod_enabled("../escape", "mod-a", true)
+            .is_err());
     }
 }

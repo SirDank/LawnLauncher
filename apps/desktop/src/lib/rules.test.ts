@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getNextRovingIndex } from "./a11y";
+import { ConfigSaveQueue } from "./configQueue";
 import { mockBackend } from "./mockBackend";
 import {
   autoSortProfileEntries,
@@ -15,6 +16,7 @@ import {
   isExternalHeavyMod,
   LAWN_GREEN_ACCENT,
   matchCuratedModByFilename,
+  reorderEnabledModIds,
   resolveAccentForeground,
   resolveConflictNames,
   resolveEffectiveAccent,
@@ -398,7 +400,106 @@ test("getNextRovingIndex wraps cleanly for horizontal, vertical, Home, and End k
   assert.equal(getNextRovingIndex(1, 4, "Enter"), null);
 });
 
-test("mockBackend reports v1.0.2 app version", () => {
+test("reorderEnabledModIds moves enabled mods cleanly across interleaved disabled entries", () => {
+  const entries = [
+    { mod_id: "mod-a", enabled: true, load_order: 0 },
+    { mod_id: "mod-disabled-1", enabled: false, load_order: 1 },
+    { mod_id: "mod-b", enabled: true, load_order: 2 },
+    { mod_id: "mod-disabled-2", enabled: false, load_order: 3 },
+    { mod_id: "mod-c", enabled: true, load_order: 4 }
+  ];
+
+  // Moving mod-a down should swap it directly with mod-b (not get stuck behind mod-disabled-1)
+  assert.deepEqual(reorderEnabledModIds(entries, "mod-a", 1), [
+    "mod-b",
+    "mod-a",
+    "mod-c",
+    "mod-disabled-1",
+    "mod-disabled-2"
+  ]);
+  // Moving mod-c up should swap it directly with mod-b
+  assert.deepEqual(reorderEnabledModIds(entries, "mod-c", -1), [
+    "mod-a",
+    "mod-c",
+    "mod-b",
+    "mod-disabled-1",
+    "mod-disabled-2"
+  ]);
+  // Out-of-bounds and disabled entries return null
+  assert.equal(reorderEnabledModIds(entries, "mod-a", -1), null);
+  assert.equal(reorderEnabledModIds(entries, "mod-c", 1), null);
+  assert.equal(reorderEnabledModIds(entries, "mod-disabled-1", 1), null);
+});
+
+test("ConfigSaveQueue debounces bursts, serializes in-flight saves, flushes immediately, and recovers from errors", async () => {
+  const savedCalls: string[] = [];
+  const appliedStates: { value: string; isLatest: boolean }[] = [];
+  const errors: string[] = [];
+  let releaseFirstSave: (() => void) | null = null;
+  let failNext = false;
+
+  const queue = new ConfigSaveQueue<string>({
+    debounceMs: 25,
+    save: async (val) => {
+      savedCalls.push(val);
+      if (val === "first") {
+        await new Promise<void>((resolve) => {
+          releaseFirstSave = resolve;
+        });
+      }
+      if (failNext) {
+        failNext = false;
+        throw new Error("disk busy");
+      }
+      return val;
+    },
+    onSaved: (value, isLatest) => {
+      appliedStates.push({ value, isLatest });
+    },
+    onError: (err) => {
+      errors.push(String(err));
+    }
+  });
+
+  // Burst of rapid edits collapses into one save ("first")
+  queue.enqueue("draft-1");
+  queue.enqueue("draft-2");
+  queue.enqueue("first");
+
+  // Wait for debounce to trigger the first save
+  await new Promise((resolve) => setTimeout(resolve, 45));
+  assert.deepEqual(savedCalls, ["first"]);
+
+  // Enqueue two more updates while "first" is still in flight
+  queue.enqueue("second");
+  queue.enqueue("third");
+  releaseFirstSave?.();
+
+  // Flush waits for both the in-flight "first" and the coalesced "third"
+  await queue.flush();
+  assert.deepEqual(savedCalls, ["first", "third"]);
+  assert.deepEqual(appliedStates, [
+    { value: "first", isLatest: false },
+    { value: "third", isLatest: true }
+  ]);
+
+  // Error on one save notifies onError without stalling subsequent flushes
+  failNext = true;
+  queue.enqueue("fails");
+  await queue.flush();
+  assert.equal(errors.length, 1);
+
+  queue.enqueue("recovers");
+  await queue.flush();
+  assert.equal(savedCalls[savedCalls.length - 1], "recovers");
+  assert.deepEqual(appliedStates[appliedStates.length - 1], {
+    value: "recovers",
+    isLatest: true
+  });
+  queue.dispose();
+});
+
+test("mockBackend reports v1.0.3 app version", () => {
   const boot = mockBackend.getBootstrap();
-  assert.equal(boot.app_version, "1.0.2");
+  assert.equal(boot.app_version, "1.0.3");
 });

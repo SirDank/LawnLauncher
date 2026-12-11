@@ -1,9 +1,12 @@
 <script lang="ts">
   import { AlertTriangle, Info, ShieldAlert, X } from "@lucide/svelte";
   import { tick } from "svelte";
+  import { trapFocusKeydown } from "../lib/a11y";
   import { launcher } from "../lib/state.svelte";
   import type { GuardrailSeverity } from "../lib/types";
 
+  let guardrailDialogEl = $state<HTMLDivElement | null>(null);
+  let mutatorDialogEl = $state<HTMLDivElement | null>(null);
   let guardrailPrimaryBtn = $state<HTMLButtonElement | null>(null);
   let guardrailFallbackBtn = $state<HTMLButtonElement | null>(null);
   let mutatorCancelBtn = $state<HTMLButtonElement | null>(null);
@@ -70,6 +73,14 @@
   }
 
   function handleKeydown(event: KeyboardEvent) {
+    if (event.key === "Tab") {
+      if (isMutatorOpen) {
+        trapFocusKeydown(event, mutatorDialogEl);
+      } else if (isGuardrailOpen) {
+        trapFocusKeydown(event, guardrailDialogEl);
+      }
+      return;
+    }
     if (event.key !== "Escape") return;
     if (isMutatorOpen) {
       handleMutatorCancel();
@@ -98,6 +109,7 @@
     onclick={(e) => handleBackdropClick(e, () => launcher.cancelGuardrailModal())}
   >
     <div
+      bind:this={guardrailDialogEl}
       class="w-full max-w-[540px] rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
       style="box-shadow: var(--shadow-dialog)"
     >
@@ -196,6 +208,7 @@
     onclick={(e) => handleBackdropClick(e, handleMutatorCancel)}
   >
     <div
+      bind:this={mutatorDialogEl}
       class="w-full max-w-[460px] rounded-[8px] border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
       style="box-shadow: var(--shadow-dialog)"
     >

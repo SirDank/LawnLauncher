@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use tauri::AppHandle;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,16 +16,22 @@ pub struct OsThemePayload {
 
 /// Spawns a lightweight background watcher on Windows that monitors `AppsUseLightTheme` and
 /// `DWM\AccentColor`, emitting `theme://changed` and refreshing Mica tint whenever OS settings change.
-pub fn spawn_windows_theme_watcher(app: AppHandle) {
+pub fn spawn_windows_theme_watcher(app: AppHandle, stop: Arc<AtomicBool>) {
     #[cfg(target_os = "windows")]
     {
+        use std::sync::atomic::Ordering;
         use std::time::Duration;
         use tauri::{Emitter, Manager};
 
         std::thread::spawn(move || {
             let mut last = read_windows_theme();
-            loop {
-                std::thread::sleep(Duration::from_secs(2));
+            while !stop.load(Ordering::Relaxed) {
+                for _ in 0..8 {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
                 let current = read_windows_theme();
                 if current != last {
                     last = current.clone();
@@ -37,7 +45,7 @@ pub fn spawn_windows_theme_watcher(app: AppHandle) {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = app;
+        let _ = (app, stop);
     }
 }
 

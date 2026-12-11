@@ -23,6 +23,8 @@ use commands::{
     stop_cypress_server, toggle_profile_mod, SharedAppState,
 };
 use gw1_core::paths::PortablePaths;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use tauri::Manager;
 use tray::create_or_show_main_window;
 
@@ -46,6 +48,7 @@ fn main() {
 
     let shared_state =
         init_shared_state(paths.clone()).expect("failed to initialize LawnLauncher state");
+    let theme_watcher_stop = Arc::clone(&shared_state.theme_watcher_stop);
 
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
 
@@ -84,7 +87,7 @@ fn main() {
         ])
         .setup(move |app| {
             create_or_show_main_window(app.handle(), &paths)?;
-            theme::spawn_windows_theme_watcher(app.handle().clone());
+            theme::spawn_windows_theme_watcher(app.handle().clone(), theme_watcher_stop);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -93,6 +96,7 @@ fn main() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<SharedAppState>() {
+                state.theme_watcher_stop.store(true, Ordering::Relaxed);
                 shutdown_managed_cypress_server(&state);
             }
         }

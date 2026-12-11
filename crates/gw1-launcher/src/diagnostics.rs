@@ -13,7 +13,7 @@ use gw1_core::paths::PortablePaths;
 use gw1_frosty_bridge::{remove_junction_safe, verify_junction_capability};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
@@ -255,6 +255,7 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
 }
 
 pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) -> String {
+    const MAX_TAIL_BYTES: u64 = 64 * 1024;
     let safe_name = match log_name {
         "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log" | "cypress-server.log" => {
             log_name
@@ -262,14 +263,29 @@ pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) ->
         _ => "lawnlauncher.log",
     };
     let path = paths.logs_dir.join(safe_name);
-    match fs::read_to_string(&path) {
-        Ok(contents) => {
-            let lines: Vec<&str> = contents.lines().collect();
-            let start = lines.len().saturating_sub(max_lines);
-            lines[start..].join("\n")
-        }
-        Err(_) => format!("No entries recorded yet in {safe_name}."),
+    let Ok(mut file) = File::open(&path) else {
+        return format!("No entries recorded yet in {safe_name}.");
+    };
+    let Ok(meta) = file.metadata() else {
+        return format!("No entries recorded yet in {safe_name}.");
+    };
+    let file_len = meta.len();
+    let seeked_into_middle = file_len > MAX_TAIL_BYTES;
+    if seeked_into_middle && file.seek(SeekFrom::Start(file_len - MAX_TAIL_BYTES)).is_err() {
+        return format!("No entries recorded yet in {safe_name}.");
     }
+    let mut buf = Vec::with_capacity(file_len.min(MAX_TAIL_BYTES) as usize);
+    if file.read_to_end(&mut buf).is_err() {
+        return format!("No entries recorded yet in {safe_name}.");
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = text.lines().collect();
+    if seeked_into_middle && !lines.is_empty() {
+        // Drop the potentially truncated first line when seeking mid-file.
+        lines.remove(0);
+    }
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
 }
 
 pub fn export_diagnostics_zip(
@@ -373,10 +389,45 @@ fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> 
 }
 
 fn redact_sensitive(input: &str, extra_secrets: &[&str]) -> String {
+    let user = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .ok();
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .ok();
+    redact_sensitive_with_env(input, user.as_deref(), home.as_deref(), extra_secrets)
+}
+
+fn redact_sensitive_with_env(
+    input: &str,
+    username: Option<&str>,
+    user_home: Option<&str>,
+    extra_secrets: &[&str],
+) -> String {
     let mut out = input.to_string();
-    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
-        if user.len() >= 2 {
-            out = replace_case_insensitive(&out, &user, "<redacted>");
+    if let Some(home) = user_home.map(str::trim).filter(|h| !h.is_empty()) {
+        out = replace_case_insensitive(&out, home, "<user_home>");
+        let fwd = home.replace('\\', "/");
+        if fwd != home {
+            out = replace_case_insensitive(&out, &fwd, "<user_home>");
+        }
+    }
+    if let Some(user) = username.map(str::trim).filter(|u| !u.is_empty()) {
+        // Always redact path-bounded username segments even for short 2-3 char Windows accounts.
+        for (prefix, suffix) in [
+            (r"\", r"\"),
+            ("/", "/"),
+            (r"\", "\""),
+            ("/", "\""),
+            (r"\", " "),
+            ("/", " "),
+        ] {
+            let pattern = format!("{prefix}{user}{suffix}");
+            let replacement = format!("{prefix}<redacted>{suffix}");
+            out = replace_case_insensitive(&out, &pattern, &replacement);
+        }
+        if user.len() >= 4 {
+            out = replace_case_insensitive(&out, user, "<redacted>");
         }
     }
     for secret in extra_secrets {
@@ -395,10 +446,25 @@ mod tests {
     fn redacts_usernames_case_insensitively_and_strips_passwords() {
         let raw =
             r"C:\Users\AlexGamer\Games\LawnLauncher and c:\users\alexgamer\logs pass=SecretPass99";
-        let step1 = replace_case_insensitive(raw, "AlexGamer", "<redacted>");
-        let step2 = redact_sensitive(&step1, &["SecretPass99"]);
-        assert!(!step2.to_ascii_lowercase().contains("alexgamer"));
-        assert!(!step2.contains("SecretPass99"));
-        assert!(step2.contains("<redacted>"));
+        let redacted = redact_sensitive_with_env(
+            raw,
+            Some("AlexGamer"),
+            Some(r"C:\Users\AlexGamer"),
+            &["SecretPass99"],
+        );
+        assert!(!redacted.to_ascii_lowercase().contains("alexgamer"));
+        assert!(!redacted.contains("SecretPass99"));
+        assert!(redacted.contains("<user_home>"));
+        assert!(redacted.contains("<redacted>"));
+    }
+
+    #[test]
+    fn short_username_redacts_paths_without_corrupting_json_keys() {
+        let raw = r#"{"session_id":"ll-1","path":"C:\\Users\\io\\Games\\LawnLauncher"}"#;
+        let redacted =
+            redact_sensitive_with_env(raw, Some("io"), Some(r"C:\Users\io"), &[]);
+        assert!(redacted.contains(r#""session_id":"ll-1""#));
+        assert!(!redacted.contains(r"\io\"));
+        assert!(redacted.contains(r"\<redacted>\"));
     }
 }

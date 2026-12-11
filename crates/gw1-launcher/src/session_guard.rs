@@ -6,9 +6,11 @@
 
 use crate::Result;
 use gw1_core::models::{LaunchMode, LAUNCH_MANIFEST_FILENAME};
+use gw1_core::paths::write_bytes_atomic;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
@@ -77,12 +79,8 @@ impl ActiveSessionGuard {
 }
 
 fn persist_guard_record(sentinel_path: &Path, record: &SessionGuardRecord) -> Result<()> {
-    if let Some(parent) = sentinel_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = sentinel_path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(record)?)?;
-    fs::rename(&tmp, sentinel_path)?;
+    let serialized = serde_json::to_string_pretty(record)?;
+    write_bytes_atomic(sentinel_path, serialized.as_bytes())?;
     Ok(())
 }
 
@@ -118,8 +116,21 @@ pub fn recover_stale_session_on_boot(sentinel_path: &Path) -> Result<RecoveryRep
         });
     }
 
-    let raw = fs::read_to_string(sentinel_path)?;
-    let record: SessionGuardRecord = serde_json::from_str(&raw)?;
+    let parsed = fs::read_to_string(sentinel_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<SessionGuardRecord>(&raw).ok());
+    let Some(record) = parsed else {
+        let quarantine = sentinel_path.with_extension("json.corrupt");
+        if fs::rename(sentinel_path, &quarantine).is_err() {
+            let _ = fs::remove_file(sentinel_path);
+        }
+        return Ok(RecoveryReport {
+            recovered: true,
+            summary: "Quarantined corrupt session_guard.json from an interrupted session. Run Panic Vanilla Reset if your GW1 folder still has staged files.".into(),
+            cleaned_paths: vec![sentinel_path.display().to_string()],
+        });
+    };
+
     let cleaned_paths = cleanup_record(&record, sentinel_path)?;
     Ok(RecoveryReport {
         recovered: true,
@@ -132,20 +143,38 @@ pub fn recover_stale_session_on_boot(sentinel_path: &Path) -> Result<RecoveryRep
     })
 }
 
+fn remove_file_with_retry(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    for attempt in 0..10 {
+        if fs::remove_file(path).is_ok() {
+            return true;
+        }
+        if !path.is_file() {
+            return true;
+        }
+        if attempt < 9 {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    false
+}
+
 fn cleanup_record(record: &SessionGuardRecord, sentinel_path: &Path) -> Result<Vec<String>> {
     let mut cleaned = Vec::new();
     let game_dir = PathBuf::from(&record.game_dir);
 
     if record.staged_proxy_dll {
         let proxy = game_dir.join("dinput8.dll");
-        if proxy.is_file() && fs::remove_file(&proxy).is_ok() {
+        if remove_file_with_retry(&proxy) {
             cleaned.push(proxy.display().to_string());
         }
     }
 
     if record.staged_launch_manifest {
         let manifest = game_dir.join(LAUNCH_MANIFEST_FILENAME);
-        if manifest.is_file() && fs::remove_file(&manifest).is_ok() {
+        if remove_file_with_retry(&manifest) {
             cleaned.push(manifest.display().to_string());
         }
     }
@@ -558,5 +587,17 @@ mod tests {
         assert!(persisted.escalated_ea_service_restart);
         guard.finish().unwrap();
         assert!(!sentinel.exists());
+    }
+
+    #[test]
+    fn recovers_gracefully_from_corrupt_session_guard_json() {
+        let dir = tempdir().unwrap();
+        let sentinel = dir.path().join("session_guard.json");
+        fs::write(&sentinel, b"{ truncated json").unwrap();
+
+        let report = recover_stale_session_on_boot(&sentinel).unwrap();
+        assert!(report.recovered);
+        assert!(!sentinel.exists());
+        assert!(dir.path().join("session_guard.json.corrupt").is_file());
     }
 }

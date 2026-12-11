@@ -402,14 +402,22 @@ fn package_portable(
     let mut zip = ZipWriter::new(file);
     let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
-    for entry in WalkDir::new(&stage_dir).into_iter().filter_map(|e| e.ok()) {
-        if entry.file_type().is_file() {
+    let mut staged_files: Vec<(String, PathBuf)> = WalkDir::new(&stage_dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|entry| {
             let rel = entry.path().strip_prefix(&stage_dir)?;
             let rel_str = rel.to_string_lossy().replace('\\', "/");
-            zip.start_file(rel_str, opts)?;
-            let mut src_file = File::open(entry.path())?;
-            io::copy(&mut src_file, &mut zip)?;
-        }
+            Ok((rel_str, entry.into_path()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    staged_files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for (rel_str, full_path) in staged_files {
+        zip.start_file(rel_str, opts)?;
+        let mut src_file = File::open(&full_path)?;
+        io::copy(&mut src_file, &mut zip)?;
     }
     zip.finish()?;
 
@@ -659,6 +667,13 @@ fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Res
             bail!("duplicate asset id '{}' in mods-manifest.json", t.id);
         }
         validate_asset_filename(&t.id, &t.asset_filename)?;
+        if !is_safe_static_asset_filename(&t.asset_filename) {
+            bail!(
+                "tool '{}' has unsafe static asset_filename '{}'",
+                t.id,
+                t.asset_filename
+            );
+        }
         if t.size_bytes >= MAX_RELEASE_ASSET_BYTES {
             bail!(
                 "tool '{}' exceeds 2,000,000,000-byte GitHub Release cap",
@@ -677,6 +692,13 @@ fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Res
             bail!("duplicate asset id '{}' in mods-manifest.json", m.id);
         }
         validate_asset_filename(&m.id, &m.asset_filename)?;
+        if !is_safe_static_asset_filename(&m.asset_filename) {
+            bail!(
+                "mod '{}' has unsafe static asset_filename '{}'",
+                m.id,
+                m.asset_filename
+            );
+        }
         validate_external_url(&m.id, m.external_url.as_deref())?;
         mod_ids.insert(m.id.as_str());
         if m.size_bytes >= MAX_RELEASE_ASSET_BYTES {
@@ -705,6 +727,7 @@ fn gen_manifest(root: &Path, staged_dir: Option<&Path>, check_only: bool) -> Res
     }
 
     if check_only {
+        manifest.validate_remote()?;
         println!(
             "Validated mods-manifest.json (schema v{}, {} tools, {} mods).",
             manifest.schema_version,

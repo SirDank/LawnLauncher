@@ -2,6 +2,22 @@
 
 All notable changes to **LawnLauncher** are documented in this file.
 
+## [1.0.3] - 2026-12-11
+
+### Security & Stock Game Safety
+- **Recursive `ModData` Catalog Protection**: `dir_contains_mutable_catalogs` now scans subdirectories recursively (skipping symlinks/reparse points) so nested DLC folders containing `layout.toc` / `cas.cat` / `initfs_Win32` are never junctioned into stock EA game files.
+- **Hardened Networking, IPC & Diagnostics**: Enforced HTTPS-only download clients with connect/read timeouts and maximum release asset size caps, rejected explicit URL ports in external link validation, bounded diagnostic log tailing to 64 KiB EOF reads, and refined short-username redaction so paths are scrubbed without corrupting JSON keys.
+- **Atomic Config & Crash-Guard Recovery**: Added unique temporary-file atomic writes with Windows rename retries for `config.toml`, `session_guard.json`, `launch_manifest.json`, and `mods-manifest.json`; corrupt config or session-guard files are quarantined to `*.corrupt` instead of blocking startup, and `ActiveSessionGuard` arms before proxy staging or `HKCU` mutations.
+
+### Backend, Worker & Self-Updater Reliability
+- **SQLite & Concurrency Guards**: Added `busy_timeout(5s)` and `BEGIN IMMEDIATE` transactions across migrations, load-order updates, and FK-safe LKG rollbacks; prevented overlapping launches, Cypress server starts, and self-updates while moving blocking updater/diagnostics/reset work onto `spawn_blocking` and cleanly stopping the Windows theme watcher on exit.
+- **Frosty Worker & Proxy Hardening**: Drained worker `stderr` to EOF without pipe deadlocks, cleaned up temporary worker JSON files via RAII, validated profile names and missing `--mods-json` paths, escaped all ASCII control characters in NDJSON, cached reflection properties, serialized `dinput8.dll` proxy log rotation with `GetLastError()` reporting, and enabled 45s LKG qualification after EA App DRM relaunches.
+- **Faster Imports & Resilient Updater**: Single-pass `.fbmod` inspection+hashing, deduplicated archive extraction filenames, pre-validated update artifact URLs, top-level release folder stripping, bounded swapper waits with copy retries, and deterministic sorted ZIP entries in `xtask`.
+
+### Frontend State, Accessibility & Tests
+- **Debounced Serialized Config Saves & Clean Load Order**: Added a debounced, serialized `ConfigSaveQueue` so rapid input edits never flood IPC or clobber newer optimistic state, fixed Up/Down load-order movement across interleaved disabled mods, deduplicated post-launch refreshes, and guarded Update actions while a launch or Cypress server is active.
+- **Keyboard Accessibility & Test Coverage**: Added `Tab` / `Shift+Tab` focus trapping inside `GuardrailModal` dialogs, scoped roving tabindex queries to direct children, synced workspace versions across Rust/Tauri/Node/`.NET 4.8` to `1.0.3`, and expanded unit tests across Rust and TypeScript.
+
 ## [1.0.2] - 2026-12-09
 
 ### Mod Delivery, App Updates & CI Improvements

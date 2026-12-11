@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(80);
+const PROGRESS_EMIT_BYTES_DELTA: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DownloadProgress {
@@ -20,12 +23,32 @@ pub struct DownloadProgress {
     pub status: String,
 }
 
-/// Constructs an HTTP client with explicit User-Agent and timeouts for GitHub Releases fetches.
+fn should_emit_progress(
+    last_emit: Option<(Instant, u64)>,
+    now: Instant,
+    bytes_downloaded: u64,
+    total_bytes: u64,
+) -> bool {
+    if total_bytes > 0 && bytes_downloaded >= total_bytes {
+        return true;
+    }
+    match last_emit {
+        None => true,
+        Some((prev_at, prev_bytes)) => {
+            now.duration_since(prev_at) >= PROGRESS_EMIT_INTERVAL
+                || bytes_downloaded.saturating_sub(prev_bytes) >= PROGRESS_EMIT_BYTES_DELTA
+        }
+    }
+}
+
+/// Constructs an HTTP client with explicit User-Agent, HTTPS-only enforcement, and stall timeouts
+/// (instead of a fixed total timeout that breaks large downloads on slower links).
 pub fn build_http_client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(concat!("LawnLauncher/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(300))
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(60))
         .build()?)
 }
 
@@ -99,10 +122,15 @@ where
     let resumed = existing_len > 0 && resp.status() == reqwest::StatusCode::PARTIAL_CONTENT;
     let content_len = resp.content_length().unwrap_or(0);
     let total_bytes = if resumed {
-        existing_len + content_len
+        existing_len.saturating_add(content_len)
     } else {
         content_len
     };
+    if total_bytes > crate::MAX_RELEASE_ASSET_BYTES {
+        return Err(AssetsError::Update(format!(
+            "asset '{asset_id}' ({total_bytes} bytes) exceeds maximum allowed asset size"
+        )));
+    }
 
     let mut file = if resumed {
         OpenOptions::new()
@@ -123,18 +151,30 @@ where
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
 
+    let mut last_emit: Option<(Instant, u64)> = None;
     let mut stream = resp.bytes_stream();
     while let Some(chunk_res) = stream.next().await {
         let chunk = chunk_res?;
+        downloaded = downloaded.saturating_add(chunk.len() as u64);
+        if downloaded > crate::MAX_RELEASE_ASSET_BYTES {
+            drop(file);
+            let _ = fs::remove_file(&part_path);
+            return Err(AssetsError::Update(format!(
+                "asset '{asset_id}' exceeded maximum allowed download size"
+            )));
+        }
         file.write_all(&chunk)?;
-        downloaded += chunk.len() as u64;
-        on_progress(DownloadProgress {
-            asset_id: asset_id.to_string(),
-            filename: filename.clone(),
-            bytes_downloaded: downloaded,
-            total_bytes,
-            status: "downloading".into(),
-        });
+        let now = Instant::now();
+        if should_emit_progress(last_emit, now, downloaded, total_bytes) {
+            last_emit = Some((now, downloaded));
+            on_progress(DownloadProgress {
+                asset_id: asset_id.to_string(),
+                filename: filename.clone(),
+                bytes_downloaded: downloaded,
+                total_bytes,
+                status: "downloading".into(),
+            });
+        }
     }
     file.flush()?;
     drop(file);
@@ -160,24 +200,36 @@ where
     Ok(())
 }
 
-fn replace_file_from_part(part_path: &Path, dest_path: &Path) -> std::io::Result<()> {
-    match fs::rename(part_path, dest_path) {
-        Ok(()) => Ok(()),
-        Err(err) if dest_path.exists() => {
-            #[cfg(windows)]
-            if let Ok(meta) = fs::metadata(dest_path) {
-                let mut perms = meta.permissions();
-                if perms.readonly() {
-                    #[allow(clippy::permissions_set_readonly_false)]
-                    perms.set_readonly(false);
-                    let _ = fs::set_permissions(dest_path, perms);
+pub(crate) fn replace_file_from_part(part_path: &Path, dest_path: &Path) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..4u64 {
+        match fs::rename(part_path, dest_path) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                if dest_path.exists() {
+                    #[cfg(windows)]
+                    if let Ok(meta) = fs::metadata(dest_path) {
+                        let mut perms = meta.permissions();
+                        if perms.readonly() {
+                            #[allow(clippy::permissions_set_readonly_false)]
+                            perms.set_readonly(false);
+                            let _ = fs::set_permissions(dest_path, perms);
+                        }
+                    }
+                    if fs::remove_file(dest_path).is_ok() && fs::rename(part_path, dest_path).is_ok()
+                    {
+                        return Ok(());
+                    }
+                }
+                last_err = Some(err);
+                if attempt < 3 {
+                    std::thread::sleep(Duration::from_millis(25 * (attempt + 1)));
                 }
             }
-            fs::remove_file(dest_path).map_err(|_| err)?;
-            fs::rename(part_path, dest_path)
         }
-        Err(err) => Err(err),
     }
+    Err(last_err
+        .unwrap_or_else(|| std::io::Error::other("failed to replace destination file from .part")))
 }
 
 /// Checks that the volume backing `target_dir` has at least `2x` the expected asset size
@@ -381,6 +433,33 @@ mod tests {
         assert!(matches!(
             res,
             Err(AssetsError::InsufficientDiskSpace { .. })
+        ));
+    }
+
+    #[test]
+    fn progress_throttling_batches_small_rapid_chunks() {
+        let t0 = Instant::now();
+        assert!(should_emit_progress(None, t0, 16 * 1024, 1_000_000));
+        // Small delta within interval is skipped
+        assert!(!should_emit_progress(
+            Some((t0, 16 * 1024)),
+            t0 + Duration::from_millis(10),
+            32 * 1024,
+            1_000_000
+        ));
+        // Large byte delta emits even within interval
+        assert!(should_emit_progress(
+            Some((t0, 16 * 1024)),
+            t0 + Duration::from_millis(10),
+            16 * 1024 + PROGRESS_EMIT_BYTES_DELTA,
+            1_000_000
+        ));
+        // Final completion chunk always emits
+        assert!(should_emit_progress(
+            Some((t0, 999_000)),
+            t0 + Duration::from_millis(5),
+            1_000_000,
+            1_000_000
         ));
     }
 }

@@ -39,7 +39,7 @@ mod win32_proxy {
     use std::thread;
     use std::time::Duration;
     use windows_sys::core::HRESULT;
-    use windows_sys::Win32::Foundation::{BOOL, HMODULE};
+    use windows_sys::Win32::Foundation::{GetLastError, BOOL, HMODULE};
     use windows_sys::Win32::System::LibraryLoader::{
         DisableThreadLibraryCalls, GetModuleFileNameW, GetProcAddress, LoadLibraryW,
     };
@@ -84,12 +84,14 @@ mod win32_proxy {
     static PROXY_HMODULE: OnceLock<usize> = OnceLock::new();
     static SYSTEM_DINPUT8: OnceLock<Option<SystemDInput8>> = OnceLock::new();
     static CHAIN_INIT: Once = Once::new();
+    static LOG_LOCK: Mutex<()> = Mutex::new(());
 
     fn to_wide_null(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
     fn append_log(log_path: &Path, line: &str) {
+        let _guard = LOG_LOCK.lock().ok();
         if let Some(parent) = log_path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -192,7 +194,9 @@ mod win32_proxy {
                 // SAFETY: `wide` is a NUL-terminated UTF-16 path verified by SHA-256 above.
                 let handle = unsafe { LoadLibraryW(wide.as_ptr()) };
                 if handle.is_null() {
-                    let msg = format!("LoadLibraryW failed for {dll_path}");
+                    // SAFETY: Called immediately after LoadLibraryW failure on the same thread.
+                    let win32_err = unsafe { GetLastError() };
+                    let msg = format!("LoadLibraryW failed for {dll_path} (Win32 error {win32_err})");
                     append_log(log_path, &msg);
                     if required {
                         record_required_failure(status, log_path, id, dll_path, msg);

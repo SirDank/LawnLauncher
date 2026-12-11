@@ -8,10 +8,10 @@ use gw1_core::hash::sha256_file;
 use gw1_core::models::{
     ModGuardrails, ModProfile, ModRecord, ToolStatusRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID,
 };
-use gw1_core::paths::PortablePaths;
+use gw1_core::paths::{write_bytes_atomic, PortablePaths};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const STANDING_MOD_ASSETS_BASE_URL: &str =
     "https://github.com/SirDank/LawnLauncher/releases/download/mod-assets";
@@ -160,23 +160,8 @@ impl ModsManifest {
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut tmp_os = path.as_os_str().to_os_string();
-        tmp_os.push(".tmp");
-        let tmp_path = PathBuf::from(tmp_os);
         let serialized = format!("{}\n", serde_json::to_string_pretty(self)?);
-        fs::write(&tmp_path, serialized)?;
-        if let Err(err) = fs::rename(&tmp_path, path) {
-            if path.exists() {
-                fs::remove_file(path).map_err(|_| err)?;
-                fs::rename(&tmp_path, path)?;
-            } else {
-                let _ = fs::remove_file(&tmp_path);
-                return Err(err.into());
-            }
-        }
+        write_bytes_atomic(path, serialized.as_bytes())?;
         Ok(())
     }
 

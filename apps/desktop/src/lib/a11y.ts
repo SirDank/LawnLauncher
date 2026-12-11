@@ -52,6 +52,44 @@ export function handleRovingKeydown<T>(
   const currentEl = event.currentTarget as HTMLElement | null;
   const container = currentEl?.parentElement;
   if (!container) return;
-  const controls = container.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]');
+  let controls = container.querySelectorAll<HTMLElement>(
+    ':scope > [role="tab"], :scope > [role="radio"]'
+  );
+  if (controls.length === 0) {
+    controls = container.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]');
+  }
   controls[nextIndex]?.focus();
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Keeps keyboard `Tab` / `Shift+Tab` focus cycling strictly inside an open modal dialog.
+ */
+export function trapFocusKeydown(event: KeyboardEvent, container: HTMLElement | null): void {
+  if (event.key !== "Tab" || !container) return;
+
+  const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getClientRects().length > 0 && !el.hasAttribute("aria-hidden")
+  );
+  if (focusables.length === 0) {
+    event.preventDefault();
+    container.focus();
+    return;
+  }
+
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+
+  if (event.shiftKey) {
+    if (!active || active === first || !container.contains(active)) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (!active || active === last || !container.contains(active)) {
+    event.preventDefault();
+    first.focus();
+  }
 }

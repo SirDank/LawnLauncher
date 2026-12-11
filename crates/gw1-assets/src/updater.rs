@@ -3,7 +3,7 @@
 // Never uses tauri-plugin-updater. Preserves mods/, profiles/, and data/ untouched.
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::downloader::check_free_disk_space_2x;
+use crate::downloader::{check_free_disk_space_2x, replace_file_from_part};
 use crate::{AssetsError, Result};
 use futures_util::StreamExt;
 use gw1_core::hash::sha256_file;
@@ -125,7 +125,7 @@ pub async fn download_update_zip_streaming(
     file.flush()?;
     drop(file);
 
-    if let Err(e) = fs::rename(&part_path, dest_path) {
+    if let Err(e) = replace_file_from_part(&part_path, dest_path) {
         let _ = fs::remove_file(&part_path);
         return Err(e.into());
     }
@@ -207,17 +207,19 @@ pub async fn check_github_app_update(
         .assets
         .iter()
         .find(|a| a.name.ends_with("-win64-portable.zip"))
-        .map(|a| a.browser_download_url.clone());
+        .and_then(|a| validate_github_release_asset_url(&a.browser_download_url).ok());
     let sha256sums_url = rel
         .assets
         .iter()
         .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
-        .map(|a| a.browser_download_url.clone());
+        .and_then(|a| validate_github_release_asset_url(&a.browser_download_url).ok());
 
     Ok(AppUpdateCheck {
         current_version: current_version.to_string(),
         latest_version: Some(format!("v{latest_ver}")),
-        update_available: latest_ver > current_ver && zip_url.is_some(),
+        update_available: latest_ver > current_ver
+            && zip_url.is_some()
+            && sha256sums_url.is_some(),
         zip_url,
         sha256sums_url,
         release_notes: rel.body.clone(),
@@ -277,14 +279,21 @@ pub fn stage_app_update_zip(paths: &PortablePaths, verified_zip: &Path) -> Resul
             continue;
         };
         let norm = enclosed.to_string_lossy().replace('\\', "/");
-        // Strip optional top-level release folder prefix if present
-        let stripped = norm.strip_prefix("LawnLauncher/").unwrap_or(norm.as_str());
-
-        if let Some(canonical_rel) = APP_OWNED_RELPATHS
+        let norm_trimmed = norm.trim_start_matches("./");
+        // Match either root-level app-owned files or files nested under a single top-level release folder.
+        let matched = APP_OWNED_RELPATHS
             .iter()
             .copied()
-            .find(|allowed| stripped.eq_ignore_ascii_case(allowed))
-        {
+            .find(|allowed| norm_trimmed.eq_ignore_ascii_case(allowed))
+            .or_else(|| {
+                let (_, rest) = norm_trimmed.split_once('/')?;
+                APP_OWNED_RELPATHS
+                    .iter()
+                    .copied()
+                    .find(|allowed| rest.eq_ignore_ascii_case(allowed))
+            });
+
+        if let Some(canonical_rel) = matched {
             let target = unpacked_dir.join(canonical_rel);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
@@ -300,6 +309,12 @@ pub fn stage_app_update_zip(paths: &PortablePaths, verified_zip: &Path) -> Resul
                 )));
             }
         }
+    }
+
+    if !unpacked_dir.join("lawnlauncher.exe").is_file() {
+        return Err(AssetsError::Update(
+            "Update archive is missing lawnlauncher.exe.".into(),
+        ));
     }
 
     Ok(unpacked_dir)
@@ -349,8 +364,10 @@ pub fn write_detached_swapper_script(
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 $ParentPid = {parent_pid}
-while (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) {{
+$Waited = 0
+while ((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and $Waited -lt 240) {{
     Start-Sleep -Milliseconds 250
+    $Waited++
 }}
 $AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
 foreach ($rel in $AppOwned) {{
@@ -359,7 +376,16 @@ foreach ($rel in $AppOwned) {{
         $dst = Join-Path '{root}' $rel
         $dstDir = Split-Path $dst -Parent
         if (-not (Test-Path -LiteralPath $dstDir)) {{ New-Item -ItemType Directory -Path $dstDir -Force | Out-Null }}
-        Copy-Item -LiteralPath $src -Destination $dst -Force
+        $copied = $false
+        for ($attempt = 0; $attempt -lt 5 -and -not $copied; $attempt++) {{
+            try {{
+                Copy-Item -LiteralPath $src -Destination $dst -Force
+                $copied = $true
+            }} catch {{
+                if ($attempt -ge 4) {{ throw }}
+                Start-Sleep -Milliseconds 400
+            }}
+        }}
     }}
 }}
 Start-Process -FilePath (Join-Path '{root}' 'lawnlauncher.exe')
@@ -449,5 +475,37 @@ mod tests {
             fs::read(paths.mods_local_dir.join("my_custom.fbmod")).unwrap(),
             b"user-mod"
         );
+    }
+
+    #[test]
+    fn stage_app_update_zip_rejects_archive_missing_launcher_exe() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("LawnLauncher"));
+        paths.ensure_layout().unwrap();
+
+        let zip_path = paths.update_staging_dir.join("incomplete.zip");
+        {
+            let mut z = ZipWriter::new(File::create(&zip_path).unwrap());
+            let opts = SimpleFileOptions::default();
+            z.start_file("LawnLauncher-v1.0.3/LICENSE", opts).unwrap();
+            z.write_all(b"GPL-3.0").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(stage_app_update_zip(&paths, &zip_path).is_err());
+    }
+
+    #[test]
+    fn swapper_script_includes_bounded_wait_and_copy_retries() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("LawnLauncher"));
+        paths.ensure_layout().unwrap();
+        let unpacked = paths.update_staging_dir.join("unpacked");
+        fs::create_dir_all(&unpacked).unwrap();
+
+        let script_path = write_detached_swapper_script(&paths, &unpacked, 4242).unwrap();
+        let script = fs::read_to_string(script_path).unwrap();
+        assert!(script.contains("$Waited -lt 240"));
+        assert!(script.contains("$attempt -lt 5"));
+        assert!(script.contains("Start-Process -FilePath"));
     }
 }

@@ -133,24 +133,45 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    pub fn sanitize_in_place(&mut self) {
+        self.mode_profiles = ModeProfileBindings::default();
+        self.gardengate.max_players = self.gardengate.max_players.clamp(2, 24);
+        self.cypress.max_players = self.cypress.max_players.clamp(2, 24);
+        if self.gardengate.port == 0 {
+            self.gardengate.port = 25200;
+        }
+        if self.cypress.port == 0 {
+            self.cypress.port = 25201;
+        }
+    }
+
     pub fn load_or_default(path: &Path) -> Result<Self> {
         if !path.is_file() {
             return Ok(Self::default());
         }
-        let raw = fs::read_to_string(path)?;
-        let mut cfg: Self = toml::from_str(&raw)?;
-        cfg.mode_profiles = ModeProfileBindings::default();
+        let raw = match fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(_) => {
+                let _ = fs::rename(path, path.with_extension("toml.corrupt"));
+                return Ok(Self::default());
+            }
+        };
+        let mut cfg: Self = match toml::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(_) => {
+                let _ = fs::rename(path, path.with_extension("toml.corrupt"));
+                return Ok(Self::default());
+            }
+        };
+        cfg.sanitize_in_place();
         Ok(cfg)
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let encoded = toml::to_string_pretty(self)?;
-        let tmp_path = path.with_extension("toml.tmp");
-        fs::write(&tmp_path, encoded)?;
-        fs::rename(&tmp_path, path)?;
+        let mut clean = self.clone();
+        clean.sanitize_in_place();
+        let encoded = toml::to_string_pretty(&clean)?;
+        crate::paths::write_bytes_atomic(path, encoded.as_bytes())?;
         Ok(())
     }
 
@@ -219,5 +240,30 @@ mod tests {
         assert!(loaded.gardengate.server_console);
         assert_eq!(loaded.gardengate.max_players, 24);
         assert_eq!(loaded.gardengate.server_preset_id, "ops-garden-center");
+    }
+
+    #[test]
+    fn quarantines_corrupt_config_and_clamps_invalid_server_values() {
+        let dir = tempdir().unwrap();
+        let corrupt_path = dir.path().join("config.toml");
+        fs::write(&corrupt_path, "not valid = = toml [[\n").unwrap();
+
+        let recovered = AppConfig::load_or_default(&corrupt_path).unwrap();
+        assert_eq!(recovered.active_mode, LaunchMode::OfflineAi);
+        assert!(dir.path().join("config.toml.corrupt").is_file());
+
+        let mut invalid = AppConfig::default();
+        invalid.gardengate.max_players = 99;
+        invalid.gardengate.port = 0;
+        invalid.cypress.max_players = 1;
+        invalid.cypress.port = 0;
+        let sanitized_path = dir.path().join("sanitized.toml");
+        invalid.save_atomic(&sanitized_path).unwrap();
+
+        let reloaded = AppConfig::load_or_default(&sanitized_path).unwrap();
+        assert_eq!(reloaded.gardengate.max_players, 24);
+        assert_eq!(reloaded.gardengate.port, 25200);
+        assert_eq!(reloaded.cypress.max_players, 2);
+        assert_eq!(reloaded.cypress.port, 25201);
     }
 }

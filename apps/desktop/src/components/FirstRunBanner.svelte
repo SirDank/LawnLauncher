@@ -32,7 +32,8 @@
       <div class="flex items-center gap-2">
         <button
           type="button"
-          disabled={launcher.updatingApp}
+          disabled={!launcher.canApplyUpdate}
+          title={launcher.updateBlockedReason ?? undefined}
           onclick={() => launcher.applyUpdate()}
           class="fluent-btn-primary px-3 py-1 text-[12px]"
         >

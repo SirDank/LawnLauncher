@@ -16,7 +16,7 @@ use gw1_core::models::{
     CompanionDllSpec, LaunchManifest, LaunchMode, LoadTiming, ProxyStatusReport, ServerBackendKind,
     ServerBackendSpec, ServerRole, LAUNCH_MANIFEST_FILENAME, PROXY_STATUS_FILENAME,
 };
-use gw1_core::paths::PortablePaths;
+use gw1_core::paths::{write_bytes_atomic, PortablePaths};
 use gw1_core::{GW1_EXE_NAME, LKG_STABILITY_SECS};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -166,18 +166,20 @@ pub fn prepare_launch_plan(
             });
             if config.offline_ai.enable_cinematic_tools {
                 let cam = paths.tools_dir.join("GW1-CameraTools.dll");
-                companions.push(CompanionDllSpec {
-                    id: "gw1-cinematic-tools".into(),
-                    dll_path: cam.to_string_lossy().into_owned(),
-                    expected_sha256: resolve_verified_tool_sha256(
-                        &cam,
-                        pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
-                        false,
-                    )?,
-                    load_timing: LoadTiming::Immediate,
-                    delay_ms: 0,
-                    required: false,
-                });
+                if cam.is_file() {
+                    companions.push(CompanionDllSpec {
+                        id: "gw1-cinematic-tools".into(),
+                        dll_path: cam.to_string_lossy().into_owned(),
+                        expected_sha256: resolve_verified_tool_sha256(
+                            &cam,
+                            pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
+                            false,
+                        )?,
+                        load_timing: LoadTiming::Immediate,
+                        delay_ms: 0,
+                        required: false,
+                    });
+                }
             }
 
             let manifest = LaunchManifest {
@@ -232,35 +234,39 @@ pub fn prepare_launch_plan(
             let mut companions = Vec::new();
             if !is_dedicated_cypress && effective_srv.enable_map_loader {
                 let ml = paths.tools_dir.join("PvZ-GW-Map-Loader.dll");
-                companions.push(CompanionDllSpec {
-                    id: "pvz-gw-map-loader".into(),
-                    dll_path: ml.to_string_lossy().into_owned(),
-                    expected_sha256: resolve_verified_tool_sha256(
-                        &ml,
-                        pinned_hashes
-                            .get("PvZ-GW-Map-Loader.dll")
-                            .map(String::as_str),
-                        false,
-                    )?,
-                    load_timing: LoadTiming::DelayedMs,
-                    delay_ms: 2500,
-                    required: false,
-                });
+                if ml.is_file() {
+                    companions.push(CompanionDllSpec {
+                        id: "pvz-gw-map-loader".into(),
+                        dll_path: ml.to_string_lossy().into_owned(),
+                        expected_sha256: resolve_verified_tool_sha256(
+                            &ml,
+                            pinned_hashes
+                                .get("PvZ-GW-Map-Loader.dll")
+                                .map(String::as_str),
+                            false,
+                        )?,
+                        load_timing: LoadTiming::DelayedMs,
+                        delay_ms: 2500,
+                        required: false,
+                    });
+                }
             }
             if !is_dedicated_cypress && effective_srv.enable_cinematic_tools {
                 let cam = paths.tools_dir.join("GW1-CameraTools.dll");
-                companions.push(CompanionDllSpec {
-                    id: "gw1-cinematic-tools".into(),
-                    dll_path: cam.to_string_lossy().into_owned(),
-                    expected_sha256: resolve_verified_tool_sha256(
-                        &cam,
-                        pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
-                        false,
-                    )?,
-                    load_timing: LoadTiming::Immediate,
-                    delay_ms: 0,
-                    required: false,
-                });
+                if cam.is_file() {
+                    companions.push(CompanionDllSpec {
+                        id: "gw1-cinematic-tools".into(),
+                        dll_path: cam.to_string_lossy().into_owned(),
+                        expected_sha256: resolve_verified_tool_sha256(
+                            &cam,
+                            pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
+                            false,
+                        )?,
+                        load_timing: LoadTiming::Immediate,
+                        delay_ms: 0,
+                        required: false,
+                    });
+                }
             }
 
             let manifest = LaunchManifest {
@@ -332,9 +338,8 @@ fn stage_proxy_for_plan(paths: &PortablePaths, game_dir: &Path, plan: &LaunchPla
     }
     if let Some(ref manifest) = plan.manifest {
         let manifest_path = game_dir.join(LAUNCH_MANIFEST_FILENAME);
-        let tmp = manifest_path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_string_pretty(manifest)?)?;
-        fs::rename(&tmp, &manifest_path)?;
+        let serialized = serde_json::to_string_pretty(manifest)?;
+        write_bytes_atomic(&manifest_path, serialized.as_bytes())?;
     }
     Ok(())
 }
@@ -451,14 +456,29 @@ pub fn execute_launch_plan_with_options(
         .parent()
         .ok_or_else(|| LauncherError::InvalidGameDir(plan.executable.clone()))?;
 
-    let mut mutated_hkcu = false;
-    let prev_hkcu =
-        if plan.mode == LaunchMode::OfficialEa && plan.process_local_game_data_dir.is_some() {
-            read_hkcu_game_data_dir()
-        } else {
-            None
-        };
+    let will_mutate_hkcu =
+        plan.mode == LaunchMode::OfficialEa && plan.process_local_game_data_dir.is_some();
+    let prev_hkcu = if will_mutate_hkcu {
+        read_hkcu_game_data_dir()
+    } else {
+        None
+    };
 
+    // Arm the crash-recovery sentinel BEFORE staging proxy files or mutating HKCU\Environment
+    // so any failure or termination mid-staging is cleaned up automatically on Drop or next boot.
+    let mut guard = ActiveSessionGuard::begin(
+        paths.session_guard_path.clone(),
+        build_guard_record(
+            plan.session_id.clone(),
+            plan.mode,
+            game_dir,
+            plan.uses_proxy,
+            will_mutate_hkcu,
+            prev_hkcu,
+        ),
+    )?;
+
+    let mut mutated_hkcu = false;
     let proxy_status_path = paths.logs_dir.join(PROXY_STATUS_FILENAME);
     if plan.uses_proxy {
         // Clear any stale status report before spawning the new session
@@ -472,18 +492,6 @@ pub fn execute_launch_plan_with_options(
             mutated_hkcu = true;
         }
     }
-
-    let mut guard = ActiveSessionGuard::begin(
-        paths.session_guard_path.clone(),
-        build_guard_record(
-            plan.session_id.clone(),
-            plan.mode,
-            game_dir,
-            plan.uses_proxy,
-            mutated_hkcu,
-            prev_hkcu,
-        ),
-    )?;
 
     // Official EA Modded only: first attempt an unprivileged EADesktop.exe refresh with explicit
     // GAME_DATA_DIR inheritance (zero UAC); escalate to EABackgroundService restart only if the
@@ -522,13 +530,15 @@ pub fn execute_launch_plan_with_options(
     // On Official EA launches, EA App DRM often intercepts the initial process and relaunches
     // PVZ.Main_Win64_Retail.exe asynchronously under EADesktop. Wait for the relaunched instance
     // (or any still-running GW1 process) so HKCU\Environment\GAME_DATA_DIR is not wiped prematurely.
+    let mut waited_ea_relaunch = false;
     if plan.mode == LaunchMode::OfficialEa && started.elapsed().as_secs() < 30 {
-        wait_for_ea_relaunched_gw1_exit();
+        waited_ea_relaunch = wait_for_ea_relaunched_gw1_exit();
     }
 
     let duration_secs = started.elapsed().as_secs();
     let exit_code = status.code();
-    let qualified_for_lkg = duration_secs >= LKG_STABILITY_SECS && exit_code == Some(0);
+    let qualified_for_lkg =
+        duration_secs >= LKG_STABILITY_SECS && (exit_code == Some(0) || waited_ea_relaunch);
 
     guard.finish_preserving_proxy(preserve_proxy_on_exit)?;
 
@@ -646,7 +656,7 @@ fn is_gw1_process_running() -> bool {
 }
 
 #[cfg(windows)]
-fn wait_for_ea_relaunched_gw1_exit() {
+fn wait_for_ea_relaunched_gw1_exit() -> bool {
     use std::time::Duration;
     let appear_deadline = Instant::now() + Duration::from_secs(45);
     let mut saw_game = false;
@@ -662,10 +672,13 @@ fn wait_for_ea_relaunched_gw1_exit() {
             std::thread::sleep(Duration::from_secs(2));
         }
     }
+    saw_game
 }
 
 #[cfg(not(windows))]
-fn wait_for_ea_relaunched_gw1_exit() {}
+fn wait_for_ea_relaunched_gw1_exit() -> bool {
+    false
+}
 
 #[cfg(test)]
 mod tests {

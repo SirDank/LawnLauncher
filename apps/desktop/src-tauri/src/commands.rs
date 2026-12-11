@@ -24,7 +24,7 @@ use gw1_core::models::{
     GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ModeProfileBindings,
     ServerRole, ToolStatusRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID,
 };
-use gw1_core::paths::PortablePaths;
+use gw1_core::paths::{validate_profile_id, PortablePaths};
 use gw1_frosty_bridge::{compile_profile_moddata, FrostyProgressEvent};
 use gw1_launcher::diagnostics::{
     export_diagnostics_zip, panic_vanilla_reset, read_tail_log, run_diagnostics_checks,
@@ -44,7 +44,8 @@ use gw1_launcher::session_guard::{
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, State};
 
 pub struct SharedAppState {
@@ -56,6 +57,28 @@ pub struct SharedAppState {
     pub last_session_outcome: Mutex<Option<LaunchSessionOutcome>>,
     pub last_launch_error: Mutex<Option<String>>,
     pub cypress_server: Mutex<Option<ManagedCypressProcess>>,
+    pub launch_in_progress: Arc<AtomicBool>,
+    pub theme_watcher_stop: Arc<AtomicBool>,
+}
+
+struct LaunchInProgressGuard(Arc<AtomicBool>);
+
+impl LaunchInProgressGuard {
+    fn acquire(flag: &Arc<AtomicBool>) -> Result<Self, String> {
+        if flag
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("Another GW1 launch or server startup is already in progress.".into());
+        }
+        Ok(Self(Arc::clone(flag)))
+    }
+}
+
+impl Drop for LaunchInProgressGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -171,7 +194,7 @@ pub fn save_app_config(
     state: State<'_, SharedAppState>,
     mut new_config: AppConfig,
 ) -> Result<AppConfig, String> {
-    new_config.mode_profiles = ModeProfileBindings::default();
+    new_config.sanitize_in_place();
     new_config
         .save_atomic(&state.paths.config_path)
         .map_err(map_err)?;
@@ -329,8 +352,12 @@ fn validate_external_url(raw: &str) -> Result<String, String> {
     }
     let parsed =
         reqwest::Url::parse(raw).map_err(|_| "Blocked malformed external URL.".to_string())?;
-    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err("Blocked non-HTTPS or credentialed external URL.".into());
+    if parsed.scheme() != "https"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+    {
+        return Err("Blocked non-HTTPS, credentialed, or non-standard-port external URL.".into());
     }
     let host = parsed
         .host_str()
@@ -430,27 +457,28 @@ async fn resolve_and_sync_enabled_mods(
     state: &SharedAppState,
     profile_id: &str,
 ) -> Result<(Vec<(PathBuf, String)>, Vec<String>), String> {
-    let (auto_ids, missing_manual_names) = {
+    validate_profile_id(profile_id).map_err(map_err)?;
+    let (auto_sync_items, missing_manual_names) = {
         let store = state.store.lock().map_err(map_err)?;
         let profile = store.get_profile(profile_id).map_err(map_err)?;
         let all_mods = store.list_mods().map_err(map_err)?;
-        let mut auto_ids = Vec::new();
+        let mut auto_sync_items = Vec::new();
         let mut manual_names = Vec::new();
         for entry in profile.mods.iter().filter(|e| e.enabled) {
             if let Some(m) = all_mods.iter().find(|x| x.id == entry.mod_id) {
                 let full_path = state.paths.root.join(&m.source_relpath);
-                if !full_path.is_file() {
-                    if m.download_policy == "auto_on_setup"
-                        && gw1_assets::manifest::is_sha256_hex(&m.sha256)
-                    {
-                        auto_ids.push(m.id.clone());
-                    } else {
-                        manual_names.push(format!("{} ({})", m.name, m.source_relpath));
-                    }
+                let missing = !full_path.is_file();
+                let needs_auto_sync = (missing || m.update_available)
+                    && m.download_policy == "auto_on_setup"
+                    && gw1_assets::manifest::is_sha256_hex(&m.sha256);
+                if needs_auto_sync {
+                    auto_sync_items.push((m.id.clone(), missing));
+                } else if missing {
+                    manual_names.push(format!("{} ({})", m.name, m.source_relpath));
                 }
             }
         }
-        (auto_ids, manual_names)
+        (auto_sync_items, manual_names)
     };
 
     if !missing_manual_names.is_empty() {
@@ -460,13 +488,18 @@ async fn resolve_and_sync_enabled_mods(
         ));
     }
 
-    if !auto_ids.is_empty() {
+    if !auto_sync_items.is_empty() {
         let manifest = ModsManifest::load(&state.paths.manifest_path).map_err(map_err)?;
-        for id in auto_ids {
+        for (id, was_missing) in auto_sync_items {
             let Some(m) = manifest.mods.iter().find(|x| x.id == id) else {
                 return Err(format!(
                     "Enabled mod '{id}' is missing from mods-manifest.json."
                 ));
+            };
+            let action_label = if was_missing {
+                "Downloading missing Core Pack mod"
+            } else {
+                "Updating outdated Core Pack mod"
             };
             let _ = app.emit(
                 "frosty://progress",
@@ -474,7 +507,7 @@ async fn resolve_and_sync_enabled_mods(
                     event: "progress".into(),
                     stage: "prepare".into(),
                     percent: 5,
-                    message: format!("Downloading missing Core Pack mod: {}...", m.name),
+                    message: format!("{action_label}: {}...", m.name),
                     ok: None,
                     error: None,
                     worker_version: None,
@@ -589,6 +622,7 @@ pub fn evaluate_launch_guardrails(
     mode: LaunchMode,
     profile_id: String,
 ) -> Result<Vec<GuardrailFinding>, String> {
+    validate_profile_id(&profile_id).map_err(map_err)?;
     let cfg = state.config.lock().map_err(map_err)?.clone();
     let store = state.store.lock().map_err(map_err)?;
     let all_mods = store.list_mods().map_err(map_err)?;
@@ -670,6 +704,7 @@ pub async fn start_cypress_server(
     app: AppHandle,
     state: State<'_, SharedAppState>,
 ) -> Result<ManagedServerStatus, String> {
+    let _launch_guard = LaunchInProgressGuard::acquire(&state.launch_in_progress)?;
     let cfg = state.config.lock().map_err(map_err)?.clone();
     {
         let mut slot = state.cypress_server.lock().map_err(map_err)?;
@@ -744,7 +779,16 @@ pub async fn launch_gw1(
     disable_mod_ids: Vec<String>,
     role_override: Option<ServerRole>,
 ) -> Result<LaunchSessionOutcome, String> {
+    validate_profile_id(&profile_id).map_err(map_err)?;
+    let _launch_guard = LaunchInProgressGuard::acquire(&state.launch_in_progress)?;
     let cfg = state.config.lock().map_err(map_err)?.clone();
+    let expected_profile = cfg.active_mode.locked_profile_id();
+    if profile_id != expected_profile {
+        return Err(format!(
+            "Profile '{profile_id}' does not match active mode '{}' (expected '{expected_profile}').",
+            cfg.active_mode.display_name()
+        ));
+    }
     if !disable_mod_ids.is_empty() {
         let store = state.store.lock().map_err(map_err)?;
         for id in &disable_mod_ids {
@@ -846,13 +890,21 @@ pub fn get_log_tail(state: State<'_, SharedAppState>, log_name: String) -> Strin
 }
 
 #[tauri::command]
-pub fn export_diagnostics_archive(
+pub async fn export_diagnostics_archive(
     state: State<'_, SharedAppState>,
     output_path: String,
 ) -> Result<String, String> {
+    let trimmed = output_path.trim();
+    if trimmed.is_empty() || !trimmed.to_ascii_lowercase().ends_with(".zip") {
+        return Err("Diagnostics export destination must be a .zip file path.".into());
+    }
     let cfg = state.config.lock().map_err(map_err)?.clone();
-    let out =
-        export_diagnostics_zip(&state.paths, &cfg, &PathBuf::from(output_path)).map_err(map_err)?;
+    let paths = state.paths.clone();
+    let out_path = PathBuf::from(trimmed);
+    let out = tokio::task::spawn_blocking(move || export_diagnostics_zip(&paths, &cfg, &out_path))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)?;
     Ok(out.to_string_lossy().into_owned())
 }
 
@@ -861,17 +913,22 @@ pub fn rollback_lkg_profile(
     state: State<'_, SharedAppState>,
     profile_id: String,
 ) -> Result<Option<LkgSnapshot>, String> {
+    validate_profile_id(&profile_id).map_err(map_err)?;
     let store = state.store.lock().map_err(map_err)?;
     store.restore_lkg_snapshot(&profile_id).map_err(map_err)
 }
 
 #[tauri::command]
-pub fn run_panic_vanilla_reset(
+pub async fn run_panic_vanilla_reset(
     state: State<'_, SharedAppState>,
 ) -> Result<PanicResetReport, String> {
     let cfg = state.config.lock().map_err(map_err)?.clone();
+    let paths = state.paths.clone();
     let game_dir = cfg.gw1_install_dir.as_deref().map(PathBuf::from);
-    panic_vanilla_reset(&state.paths, game_dir.as_deref()).map_err(map_err)
+    tokio::task::spawn_blocking(move || panic_vanilla_reset(&paths, game_dir.as_deref()))
+        .await
+        .map_err(map_err)?
+        .map_err(map_err)
 }
 
 #[tauri::command]
@@ -892,6 +949,20 @@ pub async fn apply_app_update(
     zip_url: String,
     sha256sums_url: String,
 ) -> Result<String, String> {
+    if state.launch_in_progress.load(Ordering::SeqCst) {
+        return Err(
+            "Cannot apply an app update while a GW1 launch or server startup is in progress.".into(),
+        );
+    }
+    let cypress_running = {
+        let port = state.config.lock().map_err(map_err)?.cypress.port;
+        let mut slot = state.cypress_server.lock().map_err(map_err)?;
+        poll_cypress_server_status(&mut slot, port).running
+    };
+    if cypress_running {
+        return Err("Stop the running Cypress Dedicated Server before applying an update.".into());
+    }
+
     let safe_zip_url = validate_github_release_asset_url(&zip_url).map_err(map_err)?;
     let safe_sums_url = validate_github_release_asset_url(&sha256sums_url).map_err(map_err)?;
 
@@ -911,17 +982,25 @@ pub async fn apply_app_update(
         .rsplit('/')
         .next()
         .filter(|s| is_safe_zip_name(s))
-        .unwrap_or("lawnlauncher-update-win64-portable.zip");
-    let zip_dest = state.paths.update_staging_dir.join(zip_name);
+        .unwrap_or("lawnlauncher-update-win64-portable.zip")
+        .to_string();
+    let zip_dest = state.paths.update_staging_dir.join(&zip_name);
 
     download_update_zip_streaming(&state.http, &safe_zip_url, &zip_dest)
         .await
         .map_err(map_err)?;
 
-    verify_zip_against_sha256sums(&zip_dest, &sums_text).map_err(map_err)?;
-    let unpacked = stage_app_update_zip(&state.paths, &zip_dest).map_err(map_err)?;
-    let script = write_detached_swapper_script(&state.paths, &unpacked, std::process::id())
-        .map_err(map_err)?;
+    let paths_clone = state.paths.clone();
+    let zip_dest_clone = zip_dest.clone();
+    let current_pid = std::process::id();
+    let script = tokio::task::spawn_blocking(move || -> gw1_assets::Result<PathBuf> {
+        verify_zip_against_sha256sums(&zip_dest_clone, &sums_text)?;
+        let unpacked = stage_app_update_zip(&paths_clone, &zip_dest_clone)?;
+        write_detached_swapper_script(&paths_clone, &unpacked, current_pid)
+    })
+    .await
+    .map_err(map_err)?
+    .map_err(map_err)?;
 
     #[cfg(windows)]
     {
@@ -949,7 +1028,7 @@ pub async fn apply_app_update(
         let _ = (&app, &script);
     }
 
-    Ok(zip_name.to_string())
+    Ok(zip_name)
 }
 
 pub fn init_shared_state(paths: PortablePaths) -> anyhow::Result<SharedAppState> {
@@ -973,6 +1052,8 @@ pub fn init_shared_state(paths: PortablePaths) -> anyhow::Result<SharedAppState>
         last_session_outcome: Mutex::new(None),
         last_launch_error: Mutex::new(None),
         cypress_server: Mutex::new(None),
+        launch_in_progress: Arc::new(AtomicBool::new(false)),
+        theme_watcher_stop: Arc::new(AtomicBool::new(false)),
     })
 }
 
@@ -1007,6 +1088,7 @@ mod tests {
             "https://github.com/SirDank/LawnLauncher --flag",
             "https://dankware.alwaysdata.net/other",
             "https://evil.example/discord",
+            "https://github.com:8443/SirDank/LawnLauncher",
         ] {
             assert!(validate_external_url(bad).is_err(), "should block {bad}");
         }

@@ -6,6 +6,7 @@
 use crate::{FbmodError, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -220,6 +221,7 @@ fn parse_fbmod_stream<R: Read + Seek>(
     //    - Added bundles count (i32) + bundle hash array (count * i32) follow for ALL entries.
     let mut resources = Vec::new();
     let mut touched_assets = Vec::new();
+    let mut seen_touched_assets = HashSet::new();
     let mut icon_resource_index = None;
 
     if let Ok(resource_count) = r.read_u32_le("resource_count") {
@@ -334,7 +336,10 @@ fn parse_fbmod_stream<R: Read + Seek>(
                     FbmodResourceType::Chunk => "chunk:",
                     _ => "",
                 };
-                touched_assets.push(format!("{prefix}{name}"));
+                let asset_key = format!("{prefix}{name}");
+                if seen_touched_assets.insert(asset_key.clone()) {
+                    touched_assets.push(asset_key);
+                }
             }
 
             resources.push(FbmodResourceEntry {
@@ -644,5 +649,22 @@ mod tests {
             inspect_fbmod_bytes(&v6),
             Err(FbmodError::UnsupportedVersion(6))
         ));
+    }
+
+    #[test]
+    fn deduplicates_repeated_touched_assets_in_order() {
+        let bytes = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "DupAssets",
+            "Tester",
+            "Visuals",
+            "1.0",
+            "Desc",
+            None,
+            &["ui/a.ebx", "ui/b.ebx", "ui/a.ebx"],
+        );
+        let parsed = inspect_fbmod_bytes(&bytes).unwrap();
+        assert_eq!(parsed.touched_assets, vec!["ebx:ui/a.ebx", "ebx:ui/b.ebx"]);
     }
 }

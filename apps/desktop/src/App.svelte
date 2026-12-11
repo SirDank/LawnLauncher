@@ -217,7 +217,7 @@
       <div
         class="mt-2.5 flex items-center justify-between border-t border-[var(--border-control)] px-2.5 pt-2.5 text-[11px] text-[var(--fg-tertiary)]"
       >
-        <span class="mono">v{launcher.bootstrap?.app_version ?? "1.0.2"}</span>
+        <span class="mono">v{launcher.bootstrap?.app_version ?? "1.0.3"}</span>
         <span>Portable · GPL-3.0</span>
       </div>
     </div>

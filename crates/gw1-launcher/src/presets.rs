@@ -488,7 +488,9 @@ fn format_host_port(host: &str, port: u16) -> String {
 }
 
 fn sanitize_frostbite_token(raw: &str) -> String {
-    raw.trim().replace("..", "").replace(['\r', '\n', '\0'], "")
+    raw.trim()
+        .replace("..", "")
+        .replace(['\r', '\n', '\0', '"'], "")
 }
 
 #[cfg(test)]
@@ -682,5 +684,13 @@ mod tests {
         let num = (2026u32 * 104_729) ^ (12u32 * 224_737) ^ (4u32 * 350_377);
         let expected = (num ^ ((num << 16) ^ (num >> 16))).to_string();
         assert_eq!(compute_ea_rtp_launch_code(2026, 12, 4), expected);
+    }
+
+    #[test]
+    fn sanitize_frostbite_token_strips_quotes_and_traversal() {
+        assert_eq!(
+            sanitize_frostbite_token("  \"Crazy..Dave\"\r\n "),
+            "CrazyDave"
+        );
     }
 }

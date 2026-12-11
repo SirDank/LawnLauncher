@@ -15,6 +15,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
+using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
@@ -65,6 +66,11 @@ namespace LawnLauncher.FrostyWorker
                 Percent = 5,
                 Message = $"Validating GW1 directory and {req.ModPaths.Count} mod file(s)..."
             });
+
+            if (!IsValidProfileName(req.ProfileName))
+            {
+                return Fail("preflight", $"Invalid profile name: '{req.ProfileName}'");
+            }
 
             if (string.IsNullOrWhiteSpace(req.GameDir) || !Directory.Exists(req.GameDir))
             {
@@ -515,14 +521,16 @@ namespace LawnLauncher.FrostyWorker
             var taskWindow = FormatterServices.GetUninitializedObject(twType);
             if (taskWindow is INotifyPropertyChanged npc)
             {
+                var statusProp = twType.GetProperty("Status");
+                var progressProp = twType.GetProperty("Progress");
                 var lastMsg = "";
                 var lastPct = -1;
                 var emitGate = new object();
 
                 npc.PropertyChanged += (sender, evt) =>
                 {
-                    var rawStatus = (twType.GetProperty("Status")?.GetValue(taskWindow) as string ?? "").Trim();
-                    var rawProgress = twType.GetProperty("Progress")?.GetValue(taskWindow);
+                    var rawStatus = (statusProp?.GetValue(taskWindow) as string ?? "").Trim();
+                    var rawProgress = progressProp?.GetValue(taskWindow);
                     var pctDouble = rawProgress is double d ? d : 0.0;
                     var mappedPct = (int)Math.Max(35, Math.Min(98, Math.Round(35.0 + pctDouble * 0.63)));
                     var isNumericOnly = rawStatus.Length == 0
@@ -620,6 +628,27 @@ namespace LawnLauncher.FrostyWorker
             return unlinkedAny;
         }
 
+        private static bool IsValidProfileName(string? name)
+        {
+            if (name == null || name.Length == 0 || name.Length > 64)
+            {
+                return false;
+            }
+            foreach (var c in name)
+            {
+                var ok = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '-'
+                    || c == '_';
+                if (!ok)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private static string ReadExecutorLogTail(string cacheWorkDir)
         {
             var logPath = Path.Combine(cacheWorkDir, "executor.log");
@@ -629,7 +658,32 @@ namespace LawnLauncher.FrostyWorker
             }
             try
             {
-                var lines = File.ReadAllLines(logPath);
+                const int maxTailBytes = 32 * 1024;
+                string tailText;
+                using (var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    var length = fs.Length;
+                    if (length == 0)
+                    {
+                        return "";
+                    }
+                    var toRead = (int)Math.Min(length, maxTailBytes);
+                    fs.Seek(-toRead, SeekOrigin.End);
+                    var buffer = new byte[toRead];
+                    var totalRead = 0;
+                    while (totalRead < toRead)
+                    {
+                        var read = fs.Read(buffer, totalRead, toRead - totalRead);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
+                        totalRead += read;
+                    }
+                    tailText = Encoding.UTF8.GetString(buffer, 0, totalRead);
+                }
+
+                var lines = tailText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
                 for (var i = lines.Length - 1; i >= 0; i--)
                 {
                     var line = lines[i].Trim();

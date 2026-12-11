@@ -130,7 +130,7 @@ where
 
     let has_frosty_sdk = worker_exe
         .parent()
-        .map(|d| d.join("FrostyCore.dll").is_file() && d.join("FrostySdk.dll").is_file())
+        .map(has_required_frosty_assemblies)
         .unwrap_or(false);
     let patch_data_dir = moddata_dir.join("Update").join("Patch").join("Data");
 
@@ -159,6 +159,7 @@ where
         .map(|(p, _)| p.to_string_lossy().into_owned())
         .collect();
     std::fs::write(&mods_json_path, serde_json::to_string_pretty(&raw_paths)?)?;
+    let _mods_json_cleanup = TempFileCleanup(mods_json_path.clone());
 
     let mut cmd = new_hidden_command(worker_exe);
     cmd.arg("--compile");
@@ -178,13 +179,25 @@ where
     cmd.stderr(Stdio::piped());
     let mut child = cmd.spawn()?;
 
-    // Drain stderr concurrently so large .NET stack traces can never deadlock the pipe.
-    let stderr_task = child.stderr.take().map(|stderr| {
+    // Drain stderr completely to EOF concurrently so verbose .NET stack traces (>64 KiB)
+    // can never block the worker on a full Win32 pipe buffer, while retaining up to 64 KiB.
+    let stderr_task = child.stderr.take().map(|mut stderr| {
         tokio::spawn(async move {
-            let mut buf = Vec::new();
-            let mut limited = stderr.take(64 * 1024);
-            let _ = limited.read_to_end(&mut buf).await;
-            String::from_utf8_lossy(&buf).trim().to_string()
+            const MAX_CAPTURE_BYTES: usize = 64 * 1024;
+            let mut captured = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match stderr.read(&mut chunk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if captured.len() < MAX_CAPTURE_BYTES {
+                            let remaining = MAX_CAPTURE_BYTES - captured.len();
+                            captured.extend_from_slice(&chunk[..n.min(remaining)]);
+                        }
+                    }
+                }
+            }
+            String::from_utf8_lossy(&captured).trim().to_string()
         })
     });
 
@@ -206,7 +219,7 @@ where
         Some(handle) => handle.await.unwrap_or_default(),
         None => String::new(),
     };
-    let _ = std::fs::remove_file(&mods_json_path);
+    drop(_mods_json_cleanup);
 
     if !status.success() {
         let message = match (last_error, stderr_text.is_empty()) {
@@ -227,6 +240,23 @@ where
         fingerprint,
         cache_hit: false,
     })
+}
+
+struct TempFileCleanup(PathBuf);
+
+impl Drop for TempFileCleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Checks that all four required upstream FrostyToolsuiteGW1Linux assemblies exist
+/// alongside `gw1-frosty-worker.exe`.
+pub fn has_required_frosty_assemblies(worker_dir: &Path) -> bool {
+    worker_dir.join("FrostyCore.dll").is_file()
+        && worker_dir.join("FrostySdk.dll").is_file()
+        && worker_dir.join("FrostyModSupport.dll").is_file()
+        && worker_dir.join("Profiles").join("PVZ1SDK.dll").is_file()
 }
 
 /// Verifies `ModData/<profile>` actually contains compiled output before allowing a cache hit.

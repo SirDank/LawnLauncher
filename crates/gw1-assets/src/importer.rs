@@ -4,9 +4,10 @@
 
 use crate::{AssetsError, Result};
 use gw1_core::db::StateStore;
-use gw1_core::models::{ModGuardrails, ModRecord};
+use gw1_core::models::{ModGuardrails, ModRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID};
 use gw1_core::paths::PortablePaths;
 use gw1_fbmod::{inspect_fbmod_file, FbmodMetadata};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -49,15 +50,19 @@ pub fn extract_and_inspect_mod_source(
 
     let (extracted_fbmods, cleanup_on_err): (Vec<PathBuf>, bool) = match ext.as_str() {
         "fbmod" => {
-            // Validate .fbmod header BEFORE copying into mods/local so corrupt/non-GW1 files never linger.
-            let _ = inspect_fbmod_file(source_path)?;
+            // Validate and hash .fbmod once BEFORE copying into mods/local so corrupt/non-GW1
+            // files never linger and large archives are not SHA-256 hashed twice.
+            let meta = inspect_fbmod_file(source_path)?;
             let file_name = sanitize_filename(source_path)?;
             let dest = paths.mods_local_dir.join(&file_name);
-            let copied = source_path != dest;
-            if copied {
+            if source_path != dest {
                 fs::copy(source_path, &dest)?;
             }
-            (vec![dest], copied)
+            return Ok(vec![InspectedExtractedMod {
+                staged_path: dest,
+                original_filename: file_name,
+                metadata: meta,
+            }]);
         }
         "zip" => (
             extract_fbmods_from_zip(source_path, &paths.mods_local_dir)?,
@@ -148,6 +153,8 @@ pub fn commit_inspected_mods(
                 updated.touched_assets = item.metadata.touched_assets;
             }
             store.upsert_mod(&updated)?;
+            let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
+            let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
             imported.push(updated);
             continue;
         }
@@ -458,6 +465,27 @@ fn sanitize_filename(path: &Path) -> Result<String> {
     Ok(name.to_string())
 }
 
+fn unique_extracted_filename(file_name: &str, used_names: &mut HashSet<String>) -> String {
+    let lower = file_name.to_ascii_lowercase();
+    if used_names.insert(lower) {
+        return file_name.to_string();
+    }
+    let path = Path::new(file_name);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("mod");
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("fbmod");
+    let mut counter = 1u32;
+    loop {
+        let candidate = format!("{stem}_{counter}.{ext}");
+        if used_names.insert(candidate.to_ascii_lowercase()) {
+            return candidate;
+        }
+        counter = counter.saturating_add(1);
+    }
+}
+
 fn extract_fbmods_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathBuf>> {
     use std::io::Read;
 
@@ -466,10 +494,23 @@ fn extract_fbmods_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathB
     let mut archive = ZipArchive::new(file)?;
     archive.validate_header_consistency()?;
     let mut out_files = Vec::new();
+    let mut used_names = HashSet::new();
     let mut total_written: u64 = 0;
 
+    let cleanup_extracted = |paths: &[PathBuf]| {
+        for p in paths {
+            let _ = fs::remove_file(p);
+        }
+    };
+
     for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
+        let entry = match archive.by_index(i) {
+            Ok(e) => e,
+            Err(err) => {
+                cleanup_extracted(&out_files);
+                return Err(err.into());
+            }
+        };
         if entry.is_dir() {
             continue;
         }
@@ -482,20 +523,45 @@ fn extract_fbmods_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathB
             .map(|e| e.eq_ignore_ascii_case("fbmod"))
             .unwrap_or(false)
         {
-            let file_name = sanitize_filename(&enclosed)?;
+            let base_name = match sanitize_filename(&enclosed) {
+                Ok(n) => n,
+                Err(err) => {
+                    cleanup_extracted(&out_files);
+                    return Err(err);
+                }
+            };
+            let file_name = unique_extracted_filename(&base_name, &mut used_names);
             let out_path = dest_dir.join(&file_name);
-            let mut out_file = File::create(&out_path)?;
+            let mut out_file = match File::create(&out_path) {
+                Ok(f) => f,
+                Err(err) => {
+                    cleanup_extracted(&out_files);
+                    return Err(err.into());
+                }
+            };
             let mut limited = entry.take(MAX_SINGLE_FBMOD_BYTES + 1);
-            let written = io::copy(&mut limited, &mut out_file)?;
+            let written = match io::copy(&mut limited, &mut out_file) {
+                Ok(w) => w,
+                Err(err) => {
+                    drop(out_file);
+                    let _ = fs::remove_file(&out_path);
+                    cleanup_extracted(&out_files);
+                    return Err(err.into());
+                }
+            };
             if written > MAX_SINGLE_FBMOD_BYTES {
+                drop(out_file);
                 let _ = fs::remove_file(&out_path);
+                cleanup_extracted(&out_files);
                 return Err(AssetsError::Import(format!(
                     "{file_name} exceeds the 1.5 GB single-file import limit"
                 )));
             }
             total_written = total_written.saturating_add(written);
             if total_written > MAX_TOTAL_ZIP_EXTRACT_BYTES {
+                drop(out_file);
                 let _ = fs::remove_file(&out_path);
+                cleanup_extracted(&out_files);
                 return Err(AssetsError::Import(
                     "archive exceeds the 3 GB total extraction limit".into(),
                 ));
@@ -538,6 +604,7 @@ fn extract_fbmods_with_windows_tar(archive_path: &Path, dest_dir: &Path) -> Resu
     }
 
     let mut out_files = Vec::new();
+    let mut used_names = HashSet::new();
     let mut total_written: u64 = 0;
     for entry in WalkDir::new(tmp_extract.path())
         .follow_links(false)
@@ -572,7 +639,8 @@ fn extract_fbmods_with_windows_tar(archive_path: &Path, dest_dir: &Path) -> Resu
                     "archive exceeds the 3 GB total extraction limit".into(),
                 ));
             }
-            let fname = sanitize_filename(entry.path())?;
+            let base_name = sanitize_filename(entry.path())?;
+            let fname = unique_extracted_filename(&base_name, &mut used_names);
             let dest = dest_dir.join(fname);
             fs::copy(entry.path(), &dest)?;
             out_files.push(dest);
@@ -732,5 +800,47 @@ mod tests {
                 "expected rejection for {bad}"
             );
         }
+    }
+
+    #[test]
+    fn extract_fbmods_from_zip_deduplicates_colliding_filenames() {
+        let dir = tempdir().unwrap();
+        let dest = dir.path().join("local");
+        let zip_path = dir.path().join("nested.zip");
+        let mod_a = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "Mod A",
+            "Author",
+            "Visuals",
+            "1.0",
+            "A",
+            Some(""),
+            &["a.ebx"],
+        );
+        let mod_b = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "Mod B",
+            "Author",
+            "Visuals",
+            "1.0",
+            "B",
+            Some(""),
+            &["b.ebx"],
+        );
+        {
+            let mut z = ZipWriter::new(File::create(&zip_path).unwrap());
+            let opts = SimpleFileOptions::default();
+            z.start_file("variantA/Same.fbmod", opts).unwrap();
+            z.write_all(&mod_a).unwrap();
+            z.start_file("variantB/Same.fbmod", opts).unwrap();
+            z.write_all(&mod_b).unwrap();
+            z.finish().unwrap();
+        }
+        let extracted = extract_fbmods_from_zip(&zip_path, &dest).unwrap();
+        assert_eq!(extracted.len(), 2);
+        assert!(dest.join("Same.fbmod").is_file());
+        assert!(dest.join("Same_1.fbmod").is_file());
     }
 }
