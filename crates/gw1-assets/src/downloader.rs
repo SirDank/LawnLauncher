@@ -216,7 +216,8 @@ pub(crate) fn replace_file_from_part(part_path: &Path, dest_path: &Path) -> std:
                             let _ = fs::set_permissions(dest_path, perms);
                         }
                     }
-                    if fs::remove_file(dest_path).is_ok() && fs::rename(part_path, dest_path).is_ok()
+                    if fs::remove_file(dest_path).is_ok()
+                        && fs::rename(part_path, dest_path).is_ok()
                     {
                         return Ok(());
                     }

@@ -951,7 +951,8 @@ pub async fn apply_app_update(
 ) -> Result<String, String> {
     if state.launch_in_progress.load(Ordering::SeqCst) {
         return Err(
-            "Cannot apply an app update while a GW1 launch or server startup is in progress.".into(),
+            "Cannot apply an app update while a GW1 launch or server startup is in progress."
+                .into(),
         );
     }
     let cypress_running = {

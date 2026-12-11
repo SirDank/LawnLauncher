@@ -271,7 +271,11 @@ pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) ->
     };
     let file_len = meta.len();
     let seeked_into_middle = file_len > MAX_TAIL_BYTES;
-    if seeked_into_middle && file.seek(SeekFrom::Start(file_len - MAX_TAIL_BYTES)).is_err() {
+    if seeked_into_middle
+        && file
+            .seek(SeekFrom::Start(file_len - MAX_TAIL_BYTES))
+            .is_err()
+    {
         return format!("No entries recorded yet in {safe_name}.");
     }
     let mut buf = Vec::with_capacity(file_len.min(MAX_TAIL_BYTES) as usize);
@@ -461,8 +465,7 @@ mod tests {
     #[test]
     fn short_username_redacts_paths_without_corrupting_json_keys() {
         let raw = r#"{"session_id":"ll-1","path":"C:\\Users\\io\\Games\\LawnLauncher"}"#;
-        let redacted =
-            redact_sensitive_with_env(raw, Some("io"), Some(r"C:\Users\io"), &[]);
+        let redacted = redact_sensitive_with_env(raw, Some("io"), Some(r"C:\Users\io"), &[]);
         assert!(redacted.contains(r#""session_id":"ll-1""#));
         assert!(!redacted.contains(r"\io\"));
         assert!(redacted.contains(r"\<redacted>\"));

@@ -217,9 +217,7 @@ pub async fn check_github_app_update(
     Ok(AppUpdateCheck {
         current_version: current_version.to_string(),
         latest_version: Some(format!("v{latest_ver}")),
-        update_available: latest_ver > current_ver
-            && zip_url.is_some()
-            && sha256sums_url.is_some(),
+        update_available: latest_ver > current_ver && zip_url.is_some() && sha256sums_url.is_some(),
         zip_url,
         sha256sums_url,
         release_notes: rel.body.clone(),

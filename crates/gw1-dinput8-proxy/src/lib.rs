@@ -196,7 +196,8 @@ mod win32_proxy {
                 if handle.is_null() {
                     // SAFETY: Called immediately after LoadLibraryW failure on the same thread.
                     let win32_err = unsafe { GetLastError() };
-                    let msg = format!("LoadLibraryW failed for {dll_path} (Win32 error {win32_err})");
+                    let msg =
+                        format!("LoadLibraryW failed for {dll_path} (Win32 error {win32_err})");
                     append_log(log_path, &msg);
                     if required {
                         record_required_failure(status, log_path, id, dll_path, msg);

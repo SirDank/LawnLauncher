@@ -471,10 +471,7 @@ fn unique_extracted_filename(file_name: &str, used_names: &mut HashSet<String>) 
         return file_name.to_string();
     }
     let path = Path::new(file_name);
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("mod");
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mod");
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("fbmod");
     let mut counter = 1u32;
     loop {
