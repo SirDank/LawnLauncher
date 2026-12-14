@@ -27,15 +27,17 @@ export interface FilteredModRow {
 const MOD_SUB_RANK: Record<string, number> = {
   "gw1-faster-loading": 0,
   "global-matchmaking": 1,
+  "gw1-text-polish-patch": 2,
   "gw1-privateplay-ai": 0,
   "performance-lighting": 1,
   "pvz-gw1-night-maps": 2,
-  "fresh-bloom": 3
+  "fresh-bloom": 3,
+  "ui-remastered": 4
 };
 
 /**
  * Computes recommended Frosty compile load-order priority (lower loads earlier; later wins):
- * QoL/Network (0) -> Gamemode/Gameplay (1) -> Local Imports (2) -> Visuals/UI (3) ->
+ * QoL/Network (0) -> Gamemode/Gameplay (1) -> Local Imports (2) -> Visuals/UI/Audio (3) ->
  * Opt-in Mutators/Utility (4) -> Diagnostics Last (5).
  */
 export function getModLoadRank(mod: ModRecord): [number, number] {
@@ -45,14 +47,15 @@ export function getModLoadRank(mod: ModRecord): [number, number] {
     layer = 5;
   } else if (mod.opt_in_mutator || cat === "utility") {
     layer = 4;
-  } else if (cat === "visuals") {
+  } else if (cat === "visuals" || cat === "audio") {
     layer = 3;
   } else if (mod.local_import || mod.tier === "local" || cat === "local") {
     layer = 2;
   } else if (cat === "gamemode" || cat === "gameplay") {
     layer = 1;
   }
-  return [layer, MOD_SUB_RANK[mod.id] ?? 10];
+  const subRank = MOD_SUB_RANK[mod.id] ?? (cat === "audio" ? 11 : 10);
+  return [layer, subRank];
 }
 
 export function autoSortProfileEntries(
@@ -288,6 +291,8 @@ export function formatCategoryLabel(category: string): string {
       return "Gameplay";
     case "visuals":
       return "Visuals";
+    case "audio":
+      return "Audio";
     case "diagnostic":
       return "Diagnostic";
     case "utility":

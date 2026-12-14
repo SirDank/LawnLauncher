@@ -18,6 +18,10 @@ All notable changes to **LawnLauncher** are documented in this file.
 - **Debounced Serialized Config Saves & Clean Load Order**: Added a debounced, serialized `ConfigSaveQueue` so rapid input edits never flood IPC or clobber newer optimistic state, fixed Up/Down load-order movement across interleaved disabled mods, deduplicated post-launch refreshes, and guarded Update actions while a launch or Cypress server is active.
 - **Keyboard Accessibility & Test Coverage**: Added `Tab` / `Shift+Tab` focus trapping inside `GuardrailModal` dialogs, scoped roving tabindex queries to direct children, synced workspace versions across Rust/Tauri/Node/`.NET 4.8` to `1.0.3`, and expanded unit tests across Rust and TypeScript.
 
+### Curated Mod Library & Manual Download Gating
+- **Expanded 87-Mod Curated Pack (`mod-assets`)**: Expanded [`mods-manifest.json`](mods-manifest.json) from 13 to 87 static-named `.fbmod` mods (`25` Official default-ON, `29` Private default-ON, and `55` `manual` default-OFF alternatives spanning UI overhauls, lighting presets, audio packs, FOV/camera tweaks, Ops mutators, and character conversions), backed by SHA-256 verification and mutex `conflicts_with` guardrails.
+- **Explicit Download Gating for Default-OFF Mods**: Prevented `auto_on_setup` / background sync from fetching `manual` mods until the user clicks **Download**, disabling un-downloaded `manual` toggles cleanly in **Mods**, raised `MAX_BUNDLED_MOD_BYTES` to `750 MiB` (`579.2 MB` Jukebox support), updated Auto-Sort so `audio` and downstream UI/character overrides load after `Fresh-Bloom Remastered` (and `gw1-text-polish-patch` resolves cleanly beneath `gw1-mesh-import-character-pack`), and backed `mockBackend.ts` directly from `mods-manifest.json`.
+
 ## [1.0.2] - 2026-12-09
 
 ### Mod Delivery, App Updates & CI Improvements

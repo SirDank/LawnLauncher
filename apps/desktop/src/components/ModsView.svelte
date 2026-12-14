@@ -414,7 +414,8 @@
               row.mod.download_policy === "on_enable"}
             {@const canDirectFetch =
               row.mod.download_policy === "auto_on_setup" ||
-              row.mod.download_policy === "on_enable"}
+              row.mod.download_policy === "on_enable" ||
+              row.mod.download_policy === "manual"}
             <li
               class="px-4 py-3 transition-colors duration-150 {row.enabled
                 ? 'bg-[var(--bg-accent-subtle)]/35 hover:bg-[var(--bg-accent-subtle)]/65'
@@ -435,7 +436,9 @@
                         : row.mod.installed
                           ? "Enable mod"
                           : "Download from mod-assets and enable mod"
-                      : `Get on ${sourceLabel} first, then drop or scan to enable`}
+                      : canDirectFetch
+                        ? "Download this mod first using the Download button"
+                        : `Get on ${sourceLabel} first, then drop or scan to enable`}
                     ontoggle={() => launcher.toggleMod(row.mod, !row.enabled)}
                   />
 
@@ -482,7 +485,9 @@
                         {:else if !row.mod.installed && !externalHeavy}
                           <span class="inline-flex items-center gap-1 text-[var(--accent)]">
                             <Download size={11} />
-                            Not downloaded · Syncs from mod-assets
+                            {row.mod.download_policy === "manual"
+                              ? "Not downloaded · Click Download to install"
+                              : "Not downloaded · Syncs from mod-assets"}
                           </span>
                         {/if}
 

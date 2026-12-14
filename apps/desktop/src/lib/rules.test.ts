@@ -44,6 +44,7 @@ test("formatDuration and formatShortSha produce crisp tabular labels", () => {
   );
   assert.equal(formatCategoryLabel("qol"), "QoL");
   assert.equal(formatCategoryLabel("visuals"), "Visuals");
+  assert.equal(formatCategoryLabel("audio"), "Audio");
 });
 
 test("filterAndSortMods puts enabled mods in load_order ahead of disabled mods", () => {
@@ -56,7 +57,7 @@ test("filterAndSortMods puts enabled mods in load_order ahead of disabled mods",
   assert.ok(privateProfile);
 
   const enabledRows = filterAndSortMods(boot.mods, privateProfile, "enabled", "");
-  assert.equal(enabledRows.length, 6);
+  assert.equal(enabledRows.length, 29);
   assert.equal(enabledRows[0].mod.id, "gw1-faster-loading");
   assert.equal(enabledRows[enabledRows.length - 1].mod.id, "did-my-mods-load");
   assert.equal(
@@ -163,14 +164,9 @@ test("rollbackLkg restores enabled mod list for private profile", () => {
     .filter((m) => m.enabled)
     .map((m) => m.mod_id)
     .sort();
-  assert.deepEqual(enabledIds, [
-    "did-my-mods-load",
-    "fresh-bloom",
-    "gestures-without-restriction",
-    "gw1-faster-loading",
-    "gw1-privateplay-ai",
-    "unlock-all-achievements"
-  ]);
+  assert.equal(enabledIds.length, 29);
+  assert.ok(enabledIds.includes("gw1-privateplay-ai"));
+  assert.ok(enabledIds.includes("did-my-mods-load"));
 });
 
 test("resetProfileModsToDefaults restores canonical defaults and isolates the other preset", () => {
@@ -181,27 +177,21 @@ test("resetProfileModsToDefaults restores canonical defaults and isolates the ot
 
   // Reset Private -> Official keeps its custom edit
   const resetPrivate = mockBackend.resetProfileModsToDefaults("private");
-  assert.deepEqual(
-    resetPrivate.mods.filter((m) => m.enabled).map((m) => m.mod_id),
-    [
-      "gw1-faster-loading",
-      "gestures-without-restriction",
-      "gw1-privateplay-ai",
-      "fresh-bloom",
-      "unlock-all-achievements",
-      "did-my-mods-load"
-    ]
-  );
+  const resetPrivateIds = resetPrivate.mods.filter((m) => m.enabled).map((m) => m.mod_id);
+  assert.equal(resetPrivateIds.length, 29);
+  assert.ok(resetPrivateIds.includes("gw1-polish-patch"));
+  assert.ok(!resetPrivateIds.includes("debug-menu"));
   const bootMid = mockBackend.getBootstrap();
   const officialMid = bootMid.profiles.find((p) => p.id === "official-safe");
   assert.ok(officialMid?.mods.some((m) => m.mod_id === "ultrawide-hud-fix" && m.enabled));
 
-  // Reset Official -> restores exact 3 defaults
+  // Reset Official -> restores exact 25 defaults
   const resetOfficial = mockBackend.resetProfileModsToDefaults("official-safe");
-  assert.deepEqual(
-    resetOfficial.mods.filter((m) => m.enabled).map((m) => m.mod_id),
-    ["gw1-faster-loading", "global-matchmaking", "fresh-bloom"]
-  );
+  const resetOfficialIds = resetOfficial.mods.filter((m) => m.enabled).map((m) => m.mod_id);
+  assert.equal(resetOfficialIds.length, 25);
+  assert.ok(resetOfficialIds.includes("global-matchmaking"));
+  assert.ok(resetOfficialIds.includes("night-time-menu"));
+  assert.ok(!resetOfficialIds.includes("ultrawide-hud-fix"));
 });
 
 test("offline presets stay on 8 safe Garden Ops maps while server presets cover all GW1 modes", () => {
@@ -234,11 +224,12 @@ test("offline presets stay on 8 safe Garden Ops maps while server presets cover 
   assert.equal(boot.config.mode_profiles.map.cypress, "private");
 });
 
-test("collectAutoSetupAssetIds downloads only missing or SHA-outdated auto_on_setup assets", () => {
+test("collectAutoSetupAssetIds skips manual default-off mods and downloads only missing/outdated auto_on_setup assets", () => {
   const boot = mockBackend.getBootstrap();
   assert.equal(boot.config.auto_restart_ea_service_uac, false);
   assert.ok(boot.tools.some((t) => t.id === "frosty-gw1-sdk" && t.download_policy === "bundled"));
-  assert.ok(boot.mods.every((m) => m.download_policy === "auto_on_setup"));
+  assert.equal(boot.mods.find((m) => m.id === "pvz-gw1-graveyard-ops")?.download_policy, "manual");
+  assert.equal(boot.mods.find((m) => m.id === "gw2-abilities-in-gw1")?.download_policy, "manual");
   assert.equal(
     boot.mods.find((m) => m.id === "gw2-abilities-in-gw1")?.source_relpath,
     "mods/core/gw2-abilities-in-gw1.fbmod"
@@ -252,10 +243,13 @@ test("collectAutoSetupAssetIds downloads only missing or SHA-outdated auto_on_se
   assert.deepEqual(collectAutoSetupAssetIds(boot.mods, boot.tools), []);
   assert.deepEqual(countPendingModSyncs(boot.mods), { missing: 0, outdated: 0, total: 0 });
 
-  // Missing (!installed) and outdated (update_available: true) auto_on_setup mods are both selected
+  // Missing auto_on_setup & outdated auto_on_setup are selected; missing/outdated manual mods are skipped
   const mods = boot.mods.map((m) => {
     if (m.id === "gw1-faster-loading") return { ...m, installed: false, update_available: false };
     if (m.id === "fresh-bloom") return { ...m, installed: true, update_available: true };
+    if (m.id === "pvz-gw1-graveyard-ops")
+      return { ...m, installed: false, update_available: false };
+    if (m.id === "debug-menu") return { ...m, installed: true, update_available: true };
     return m;
   });
   const tools = boot.tools.map((t) =>
@@ -311,51 +305,56 @@ test("shouldShowLkgRollbackBanner triggers on early or abnormal exit when LKG ex
 
 test("autoSortProfileEntries orders layers cleanly and splits Official Safe vs Private defaults", () => {
   const boot = mockBackend.getBootstrap();
-  assert.equal(boot.mods.length, 13);
+  assert.equal(boot.mods.length, 87);
   assert.equal(
     boot.mods.some((m) => m.id === "gw2-abilities-in-gw1"),
     true
   );
   assert.equal(
     boot.mods.some((m) => m.id === "ops-expanded-nexus"),
-    false
+    true
   );
 
   const official = boot.profiles.find((p) => p.id === "official-safe");
   assert.ok(official);
-  assert.deepEqual(
-    official.mods.filter((m) => m.enabled).map((m) => m.mod_id),
-    ["gw1-faster-loading", "global-matchmaking", "fresh-bloom"]
-  );
+  assert.equal(official.mods.filter((m) => m.enabled).length, 25);
 
   const shuffled = [
     { mod_id: "did-my-mods-load", enabled: true, load_order: 0 },
-    { mod_id: "fresh-bloom", enabled: true, load_order: 1 },
-    { mod_id: "performance-lighting", enabled: true, load_order: 2 },
-    { mod_id: "gw1-privateplay-ai", enabled: true, load_order: 3 },
-    { mod_id: "gw1-faster-loading", enabled: true, load_order: 4 }
+    { mod_id: "higher-quality-soundtrack", enabled: true, load_order: 1 },
+    { mod_id: "pro-hud", enabled: true, load_order: 2 },
+    { mod_id: "ui-remastered", enabled: true, load_order: 3 },
+    { mod_id: "fresh-bloom", enabled: true, load_order: 4 },
+    { mod_id: "performance-lighting", enabled: true, load_order: 5 },
+    { mod_id: "gw1-privateplay-ai", enabled: true, load_order: 6 },
+    { mod_id: "gw1-text-polish-patch", enabled: true, load_order: 7 },
+    { mod_id: "gw1-faster-loading", enabled: true, load_order: 8 }
   ];
   const sorted = autoSortProfileEntries(boot.mods, shuffled);
   assert.deepEqual(
     sorted.map((m) => m.mod_id),
     [
       "gw1-faster-loading",
+      "gw1-text-polish-patch",
       "gw1-privateplay-ai",
       "performance-lighting",
       "fresh-bloom",
+      "ui-remastered",
+      "pro-hud",
+      "higher-quality-soundtrack",
       "did-my-mods-load"
     ]
   );
 });
 
-test("computeModFilterCounts and resolveConflictNames summarize 13 bundled Core Pack mods", () => {
+test("computeModFilterCounts and resolveConflictNames summarize 87 curated mods", () => {
   const boot = mockBackend.getBootstrap();
   const official = boot.profiles.find((p) => p.id === "official-safe") ?? null;
   const counts = computeModFilterCounts(boot.mods, official);
-  assert.equal(counts.all, 13);
-  assert.equal(counts.core, 13);
+  assert.equal(counts.all, 87);
+  assert.equal(counts.core, 87);
   assert.equal(counts.heavy, 0);
-  assert.equal(counts.enabled, 3);
+  assert.equal(counts.enabled, 25);
   assert.deepEqual(
     resolveConflictNames(["performance-lighting", "pvz-gw1-night-maps"], boot.mods),
     ["Performance Lighting", "PvZ GW1 - Night Maps"]

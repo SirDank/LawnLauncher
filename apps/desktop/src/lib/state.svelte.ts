@@ -466,6 +466,11 @@ class LauncherStore {
       return;
     }
 
+    if (enabled && !mod.installed && mod.download_policy === "manual") {
+      this.notify("info", `${mod.name} must be downloaded manually first. Click Download.`);
+      return;
+    }
+
     // Download missing auto_on_setup or on_enable mod directly from rolling mod-assets release
     if (
       enabled &&

@@ -2,7 +2,7 @@
 
 **Portable desktop launcher and Frosty mod manager for _Plants vs. Zombies: Garden Warfare 1_ (`PVZ.Main_Win64_Retail.exe`).**
 
-Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headless `.NET Framework 4.8` Frosty `ModData` worker. Ships as a lightweight portable Windows 10/11 ZIP with the Frosty SDK and 4 native GW1 tool DLLs bundled, while the 13 curated Core Pack `.fbmod` mods sync automatically on demand from the rolling `mod-assets` release with SHA-256 verification.
+Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headless `.NET Framework 4.8` Frosty `ModData` worker. Ships as a lightweight portable Windows 10/11 ZIP with the Frosty SDK and 4 native GW1 tool DLLs bundled, while the 87 curated `.fbmod` mods sync automatically on demand from the rolling `mod-assets` release with SHA-256 verification.
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2ea043.svg)](LICENSE) · [Changelog](CHANGELOG.md)
 
@@ -56,9 +56,9 @@ LawnLauncher supports all four ways to play **Garden Warfare 1** cleanly from on
 
 ---
 
-## Curated Core Pack & Native Tools
+## Curated Mod Pack & Native Tools
 
-Portable releases bundle the **Frosty GW1 SDK** and **4 native Win32 tool DLLs** offline while keeping the app ZIP lightweight (`< 150 MiB`). The **13 curated Core Pack `.fbmod` mods** are hosted individually (not zipped) with static filenames on the standing [`mod-assets`](https://github.com/SirDank/LawnLauncher/releases/tag/mod-assets) release: LawnLauncher downloads a mod on startup, via **Sync Mods**, or automatically before launching if an enabled mod is missing or its local SHA-256 digest differs from `mods-manifest.json`, so app updates never require re-downloading mods. Additional `.fbmod`, `.zip`, `.rar`, or `.7z` archives can be imported anytime via drag-and-drop or **Scan Downloads**.
+Portable releases bundle the **Frosty GW1 SDK** and **4 native Win32 tool DLLs** offline while keeping the app ZIP lightweight (`< 150 MiB`). The **87 curated `.fbmod` mods** (`<= 750 MiB` per file) are hosted individually with static filenames on the standing [`mod-assets`](https://github.com/SirDank/LawnLauncher/releases/tag/mod-assets) release and verified by SHA-256 against [`mods-manifest.json`](mods-manifest.json): LawnLauncher downloads missing or outdated `auto_on_setup` mods on startup, via **Sync Mods**, or automatically before launching, while `manual` default-OFF mods only download when you explicitly click **Download**.
 
 ### Default Mod Presets
 
@@ -66,28 +66,16 @@ Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mod
 
 | Preset | Launch Modes | Default Enabled Mods |
 | --- | --- | --- |
-| **Official** (`official-safe`) | Official EA (Modded) | **3 mods**: `GW1 Faster Loading Times`, `Global Matchmaking`, `Fresh-Bloom Remastered` |
-| **Private** (`private`) | Offline AI, GardenGate, Cypress (shares `ModData\private`) | **6 conflict-free mods**: `GW1 Faster Loading Times`, `Gestures Without Restriction`, `GW1 PrivatePlay (with AI)`, `Fresh-Bloom Remastered`, `Unlock All Achievements`, `Did My Mods Load` |
+| **Official** (`official-safe`) | Official EA (Modded) | **25 client-safe mods**: `GW1 Faster Loading Times`, `Global Matchmaking`, `PvZ GW1 Text Polish Patch`, `Consistent Sensitivity`, `Infinity Fix`, `Quick Start Co-Op`, `Larger Boss Mode Camera`, `Fresh-Bloom Remastered`, `GW1 Beta HUD Imitation`, `GW1 Mesh Import Character Pack`, `Sunrise Main Street`, `Night Time Menu Screen`, `Nametag Color (Sky Blue)`, `Higher Quality Soundtrack`, and 11 client-side visual/audio fixes |
+| **Private** (`private`) | Offline AI, GardenGate, Cypress (shares `ModData\private`) | **29 conflict-free mods**: shares the client-side QoL/visual/audio baseline plus `GW1 PrivatePlay (with AI)`, `Gestures Without Restriction`, `GW1 Polish Patch`, `No Pre Round`, `No Cosmetic Restrictions`, `Unlock All Achievements`, and `Did My Mods Load` |
 
-### All 13 Curated Core Pack Mods (`mod-assets` Rolling Release)
+### Key Conflicting / Manual-Only Packs (`mod-assets`)
 
-> **Why `GW2 Abilities in GW1` and `PvZ GW1 - Graveyard Ops` default OFF**: Both mods are available in the Core Pack, but they overlap with `GW1 PrivatePlay (with AI)` across shared Peashooter/Scientist kits, NetworkRegistry bundles, and 56 AI/actor EBX assets. Combining them causes a Frostbite `Server::update` crash (`0xc0000005`) shortly after level load; disable `GW1 PrivatePlay (with AI)` first if you want to play either mod.
+- **Mutually Incompatible Gameplay Overhauls (Default OFF / `manual`)**: `GW2 Abilities in GW1`, `PvZ GW1 - Graveyard Ops`, `OPS Kaizo`, `Acorn and Oak in GW1`, `Cheetos Hat Unlock`, and `GW1 Character Pack (Citron, Imp & Variants)` modify overlapping AI/kit/NetworkRegistry EBX assets with `GW1 PrivatePlay (with AI)` (which can crash `Server::update`). Turn `GW1 PrivatePlay (with AI)` off first before enabling any of them.
+- **UI & Lighting Alternatives (Default OFF / `manual`)**: `UI Remastered` (plus dependent `DualSense Button Icons` and `ProHUD`), `Alpha HUD Replica`, `Sunflower/Peashooter Portrait HUD`, `Larger UI Damage Numbers`, `Performance Lighting`, `PvZ GW1 - Night Maps`, `No Depth Of Field`, map-specific `Cactus Canyon Sunset` / `Driftwood Shores Twilight` / `Wallnut Hills Lighting`, and 8 extra `Nametag Color` themes.
+- **Audio, FOV & Ops Mutators (Default OFF / `manual`)**: `Bigger and Better Jukebox GW1` (`552 MB`), `GW1 Music Expansion` (`262 MB`), `BFN Voice Actors`, `Wider FOV (~95)` vs `Wider FOV (1.6x)`, `Toggle Aim`, `Endless Ops`, `OPS Expanded & Enhanced`, `Gargantuar Invasion`, `Super Waves Almost Always`, `PC Splitscreen Enabler`, and `GW1 Ops Full Regen`.
 
-| Mod | Static Asset Filename | Category | Size | Official | Private |
-| --- | --- | --- | ---: | :---: | :---: |
-| **GW1 Faster Loading Times** | `GW1_fasterloadingtimes.fbmod` | QoL | 42.5 KB | ON | ON |
-| **Global Matchmaking** | `global-matchmaking.fbmod` | QoL | 6.9 KB | ON | Off |
-| **Gestures Without Restriction** | `gestures-without-restriction.fbmod` | QoL | 2.2 MB | Off | ON |
-| **GW1 PrivatePlay (with AI)** | `PrivatePlayGW1.fbmod` | Gamemode | 1.6 MB | Off | ON |
-| **Fresh-Bloom Remastered** | `FreshBloom.fbmod` | Visuals | 177.6 MB | ON | ON |
-| **Unlock All Achievements** | `unlock-all-achievements.fbmod` | Utility | 180.8 KB | Off _(warned)_ | ON |
-| **Did My Mods Load** | `did-my-mods-load.fbmod` | Diagnostic | 45.7 KB | Off | ON |
-| **GW2 Abilities in GW1** | `gw2-abilities-in-gw1.fbmod` | Gameplay | 8.1 MB | Off _(MP-Lock)_ | Off _(conflicts w/ PrivatePlay)_ |
-| **PvZ GW1 - Graveyard Ops** | `pvz-gw1-graveyard-ops.fbmod` | Gamemode | 186.8 MB | Off | Off _(conflicts w/ PrivatePlay)_ |
-| **PvZ GW1 - Night Maps** | `pvz-gw1-night-maps.fbmod` | Visuals | 8.0 MB | Off | Off |
-| **Performance Lighting** | `performance-lighting.fbmod` | Visuals | 276.3 KB | Off | Off |
-| **Ultrawide HUD Fix** | `ultrawide-hud-fix.fbmod` | QoL | 33.7 KB | Off | Off |
-| **Debug Menu** | `debug-menu.fbmod` | Utility | 77.0 KB | Off | Off |
+See [`mods-manifest.json`](mods-manifest.json) for the complete 87-mod catalog, SHA-256 digests, and conflict rules.
 
 ### Bundled Sidecars & Tool DLLs
 

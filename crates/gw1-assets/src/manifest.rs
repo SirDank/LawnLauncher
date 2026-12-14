@@ -92,23 +92,73 @@ pub struct ToolAssetEntry {
     pub redistribution: Option<RedistributionMetadata>,
 }
 
-pub const MAX_BUNDLED_MOD_BYTES: u64 = 350 * 1024 * 1024;
+pub const MAX_BUNDLED_MOD_BYTES: u64 = 750 * 1024 * 1024;
 
-/// Default enabled Core Pack mods for `official-safe` (Official EA Modded).
-pub const OFFICIAL_SAFE_DEFAULT_MODS: &[&str] =
-    &["gw1-faster-loading", "global-matchmaking", "fresh-bloom"];
+/// Default enabled mods for `official-safe` (Official EA Modded).
+/// Strictly client-side QoL, matchmaking, cosmetics, UI, lighting, and audio mods with zero
+/// gameplay/weapon-physics/network-registry changes and zero mutual conflicts.
+pub const OFFICIAL_SAFE_DEFAULT_MODS: &[&str] = &[
+    "gw1-faster-loading",
+    "global-matchmaking",
+    "gw1-text-polish-patch",
+    "consistent-sensitivity",
+    "infinity-fix",
+    "quick-start-coop",
+    "size-camera",
+    "fresh-bloom",
+    "archaeologist-paleontologist-fix",
+    "beta-hud-imitation",
+    "gw1-mesh-import-character-pack",
+    "hotline-miami-colombian",
+    "nametag-sky-blue",
+    "night-time-menu",
+    "restore-slenderman",
+    "scarecrow-chomper",
+    "suburban-flats-zombot-ambiance",
+    "sunflower-baldpatch",
+    "sunrise-main-street",
+    "super-party-info",
+    "beta-zombie-healing-audio",
+    "e3-graveyard-ops-spawn-sound",
+    "extended-sound-range",
+    "higher-quality-soundtrack",
+    "less-splatty-crossbow",
+];
 
-/// Default enabled Core Pack mods for the shared `private` preset
-/// (Offline AI, GardenGate, and Cypress). Excludes `gw2-abilities-in-gw1` and
-/// `pvz-gw1-graveyard-ops` because combining them with `gw1-privateplay-ai`
-/// overwrites shared EBX kit/AI/NetworkRegistry assets and crashes `Server::update`.
+/// Default enabled mods for the shared `private` preset
+/// (Offline AI, GardenGate, and Cypress). Excludes conflicting total conversions (`gw2-abilities-in-gw1`,
+/// `pvz-gw1-graveyard-ops`, `gw1-character-pack`, `ops-kaizo`) because combining them with
+/// `gw1-privateplay-ai` overwrites shared EBX kit/AI/NetworkRegistry assets and crashes `Server::update`.
 pub const PRIVATE_MODE_DEFAULT_MODS: &[&str] = &[
     "gw1-faster-loading",
     "gestures-without-restriction",
+    "gw1-text-polish-patch",
+    "consistent-sensitivity",
+    "infinity-fix",
+    "no-cosmetic-restrictions",
+    "quick-start-coop",
+    "size-camera",
+    "gw1-privateplay-ai",
+    "gw1-polish-patch",
+    "no-pre-round",
+    "fresh-bloom",
+    "archaeologist-paleontologist-fix",
+    "beta-hud-imitation",
+    "gw1-mesh-import-character-pack",
+    "hotline-miami-colombian",
+    "restore-slenderman",
+    "scarecrow-chomper",
+    "suburban-flats-zombot-ambiance",
+    "sunflower-baldpatch",
+    "sunrise-main-street",
+    "super-party-info",
+    "beta-zombie-healing-audio",
+    "e3-graveyard-ops-spawn-sound",
+    "extended-sound-range",
+    "higher-quality-soundtrack",
+    "less-splatty-crossbow",
     "unlock-all-achievements",
     "did-my-mods-load",
-    "fresh-bloom",
-    "gw1-privateplay-ai",
 ];
 
 /// Required assemblies confirming the bundled Frosty Mod Manager GW1 Runtime SDK is intact.
@@ -205,7 +255,11 @@ impl ModsManifest {
                     m.install_relpath, expected_relpath
                 )));
             }
-            if m.download_policy == "auto_on_setup" && !is_sha256_hex(&m.sha256) {
+            if matches!(
+                m.download_policy.as_str(),
+                "auto_on_setup" | "manual" | "on_enable"
+            ) && !is_sha256_hex(&m.sha256)
+            {
                 return Err(AssetsError::Update(format!(
                     "Remote mods-manifest mod '{}' requires a 64-char SHA-256 digest.",
                     m.id
@@ -747,5 +801,42 @@ mod tests {
         manifest.mods[0].install_relpath = "mods/core/FreshBloom.fbmod".into();
         manifest.mods[0].sha256 = "bundled".into();
         assert!(manifest.validate_remote().is_err());
+    }
+
+    #[test]
+    fn checked_in_mods_manifest_validates_presets_and_conflicts() {
+        let raw = include_str!("../../../mods-manifest.json");
+        let manifest: ModsManifest = serde_json::from_str(raw).unwrap();
+        manifest.validate_remote().unwrap();
+        assert_eq!(manifest.mods.len(), 87);
+
+        let by_id: std::collections::HashMap<&str, &ManifestModEntry> =
+            manifest.mods.iter().map(|m| (m.id.as_str(), m)).collect();
+
+        for (preset_name, defaults) in [
+            ("official-safe", OFFICIAL_SAFE_DEFAULT_MODS),
+            ("private", PRIVATE_MODE_DEFAULT_MODS),
+        ] {
+            let default_set: std::collections::HashSet<&str> = defaults.iter().copied().collect();
+            for id in defaults {
+                let entry = by_id
+                    .get(id)
+                    .unwrap_or_else(|| panic!("{preset_name} default '{id}' missing from manifest"));
+                assert_eq!(
+                    entry.download_policy, "auto_on_setup",
+                    "{preset_name} default '{id}' must be auto_on_setup"
+                );
+                assert!(
+                    entry.default_enabled,
+                    "{preset_name} default '{id}' must mark default_enabled = true"
+                );
+                for conflict_id in &entry.guardrails.conflicts_with {
+                    assert!(
+                        !default_set.contains(conflict_id.as_str()),
+                        "{preset_name} default '{id}' conflicts with '{conflict_id}'"
+                    );
+                }
+            }
+        }
     }
 }

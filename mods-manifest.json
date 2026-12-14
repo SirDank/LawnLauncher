@@ -1,7 +1,7 @@
 {
   "$schema": "https://lawnlauncher.invalid/schemas/mods-manifest-v1.json",
   "schema_version": 1,
-  "manifest_revision": "2026.12.08.2",
+  "manifest_revision": "2026.12.14.1",
   "assets_release_base_url": "https://github.com/SirDank/LawnLauncher/releases/download/mod-assets",
   "tools": [
     {
@@ -142,9 +142,22 @@
       "description": "Enables 24v24 max AI bots in Team Vanquish, Suburbination, and Gardens & Graveyards (switch via INSERT Map Loader after entering Garden Ops).",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19",
       "guardrails": {
-        "warn_in_modes": ["official_ea"],
-        "conflicts_with": ["gw2-abilities-in-gw1", "pvz-gw1-graveyard-ops"],
-        "requires_tools": ["pvz-gw-map-loader"],
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "69-fov-mod",
+          "acorn-and-oak-gw1",
+          "change-fov-ops",
+          "cheetos-hat",
+          "gw1-character-pack",
+          "gw2-abilities-in-gw1",
+          "ops-kaizo",
+          "pvz-gw1-graveyard-ops"
+        ],
+        "requires_tools": [
+          "pvz-gw-map-loader"
+        ],
         "warning_message": "Intended for Private (Offline AI, GardenGate, Cypress) play. Conflicts with GW2 Abilities in GW1 and PvZ GW1 - Graveyard Ops due to overlapping EBX kit, AI, and NetworkRegistry assets that can crash Server::update (0xc0000005).",
         "runtime_notes": [
           "Press INSERT in-game to toggle Map Loader.",
@@ -165,7 +178,7 @@
       "size_bytes": 7102,
       "sha256": "b8321a1ee6ae1fa2f14596990cb35cff3400d4697053cac75bef1c84e8d7cad8",
       "download_policy": "auto_on_setup",
-      "default_enabled": false,
+      "default_enabled": true,
       "opt_in_mutator": false,
       "category": "qol",
       "description": "Expands Official EA matchmaking region pool. Shows GLOBAL-MATCHMAKING-ENABLED on Multiplayer hover.",
@@ -197,7 +210,7 @@
       "install_relpath": "mods/core/pvz-gw1-night-maps.fbmod",
       "size_bytes": 8428878,
       "sha256": "dc2a8e979393ffec95492f33fe94ad69f1b421691942b4ff3b4fe641f9c6e1fe",
-      "download_policy": "auto_on_setup",
+      "download_policy": "manual",
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "visuals",
@@ -205,7 +218,10 @@
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/27",
       "guardrails": {
         "warn_in_modes": [],
-        "conflicts_with": ["fresh-bloom", "performance-lighting"],
+        "conflicts_with": [
+          "fresh-bloom",
+          "performance-lighting"
+        ],
         "requires_tools": [],
         "warning_message": "Lighting overlap with Fresh-Bloom Remastered or Performance Lighting.",
         "runtime_notes": []
@@ -259,7 +275,7 @@
       "install_relpath": "mods/core/performance-lighting.fbmod",
       "size_bytes": 282898,
       "sha256": "11f81e2ef8b2ae3d1c197735aed1c1a8bd90c3b6ffd82f46813f2d2379b4df30",
-      "download_policy": "auto_on_setup",
+      "download_policy": "manual",
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "visuals",
@@ -267,7 +283,10 @@
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/20",
       "guardrails": {
         "warn_in_modes": [],
-        "conflicts_with": ["fresh-bloom", "pvz-gw1-night-maps"],
+        "conflicts_with": [
+          "fresh-bloom",
+          "pvz-gw1-night-maps"
+        ],
         "requires_tools": [],
         "warning_message": "Lighting overlap with Fresh-Bloom Remastered and PvZ GW1 - Night Maps.",
         "runtime_notes": []
@@ -290,15 +309,20 @@
       "install_relpath": "mods/core/gw2-abilities-in-gw1.fbmod",
       "size_bytes": 8458690,
       "sha256": "d2760ebd5392f07fa195e7ba2b46eef10a67cac508e710fd6ac9983ed4c9ca5e",
-      "download_policy": "auto_on_setup",
+      "download_policy": "manual",
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "gameplay",
       "description": "Adds Dark Bean Bomb, Dark Garlic Drone, and Heal Beam of Science to GW1 (8.1 MB; disable PrivatePlay AI before enabling).",
       "external_url": "https://gamebanana.com/mods/684131",
       "guardrails": {
-        "warn_in_modes": ["official_ea"],
-        "conflicts_with": ["gw1-privateplay-ai", "pvz-gw1-graveyard-ops"],
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-privateplay-ai",
+          "pvz-gw1-graveyard-ops"
+        ],
         "requires_tools": [],
         "warning_message": "Official EA MP-Lock risk, plus shared EBX kit/NetworkRegistry overlap with GW1 PrivatePlay (with AI) and PvZ GW1 - Graveyard Ops that causes Server::update crashes (0xc0000005) when combined. Japanese language is unsupported.",
         "runtime_notes": [
@@ -354,7 +378,7 @@
       "install_relpath": "mods/core/ultrawide-hud-fix.fbmod",
       "size_bytes": 34522,
       "sha256": "ae5d54ddc577ae35525591a53ef9f617ce0593dc84bd4da80025a015d8fa1965",
-      "download_policy": "auto_on_setup",
+      "download_policy": "manual",
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "qol",
@@ -385,14 +409,16 @@
       "install_relpath": "mods/core/debug-menu.fbmod",
       "size_bytes": 78835,
       "sha256": "fcb391d149b3109a1438c92a02a60d797b9f082a3296b46c456c7b65c11be3ca",
-      "download_policy": "auto_on_setup",
+      "download_policy": "manual",
       "default_enabled": false,
       "opt_in_mutator": true,
       "category": "utility",
       "description": "Opt-in cheat/unlocker utility accessed via More -> Options / Pause -> Options.",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/51",
       "guardrails": {
-        "warn_in_modes": ["official_ea"],
+        "warn_in_modes": [
+          "official_ea"
+        ],
         "conflicts_with": [],
         "requires_tools": [],
         "warning_message": "Opt-in cheat/debug mutator. Some options are reported buggy and overlap with GardenGate's built-in unlocker.",
@@ -423,7 +449,9 @@
       "description": "Automatically unlocks all GW1 achievements in Offline AI and private server profiles.",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/2",
       "guardrails": {
-        "warn_in_modes": ["official_ea"],
+        "warn_in_modes": [
+          "official_ea"
+        ],
         "conflicts_with": [],
         "requires_tools": [],
         "warning_message": "Official EA risk: immediately unlocks all GW1 achievements on launch. Safe for Offline AI, GardenGate, and Cypress profiles.",
@@ -455,7 +483,10 @@
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/13",
       "guardrails": {
         "warn_in_modes": [],
-        "conflicts_with": ["performance-lighting", "pvz-gw1-night-maps"],
+        "conflicts_with": [
+          "performance-lighting",
+          "pvz-gw1-night-maps"
+        ],
         "requires_tools": [],
         "warning_message": "Lighting overlap with Performance Lighting and PvZ GW1 - Night Maps.",
         "runtime_notes": []
@@ -478,17 +509,22 @@
       "install_relpath": "mods/core/pvz-gw1-graveyard-ops.fbmod",
       "size_bytes": 195889412,
       "sha256": "27f515717e95c3ca1d16b325fd59adc0302b8f321cb13a761de0d68661dbcbe6",
-      "download_policy": "auto_on_setup",
+      "download_policy": "manual",
       "default_enabled": false,
       "opt_in_mutator": false,
       "category": "gamemode",
       "description": "Recreates GW2 Graveyard Ops inside GW1 (187 MB; disable PrivatePlay AI before enabling).",
       "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
       "guardrails": {
-        "warn_in_modes": ["official_ea"],
-        "conflicts_with": ["gw1-privateplay-ai", "gw2-abilities-in-gw1"],
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-privateplay-ai",
+          "gw2-abilities-in-gw1"
+        ],
         "requires_tools": [],
-        "warning_message": "Intended for Private Ops rather than Official EA play. Overlaps 56 EBX AI, kit, and NetworkRegistry assets with GW1 PrivatePlay (with AI) and GW2 Abilities in GW1 — enabling together crashes Server::update (0xc0000005).",
+        "warning_message": "Intended for Private Ops rather than Official EA play. Overlaps 56 EBX AI, kit, and NetworkRegistry assets with GW1 PrivatePlay (with AI) and GW2 Abilities in GW1 \u2014 enabling together crashes Server::update (0xc0000005).",
         "runtime_notes": [
           "Disable GW1 PrivatePlay (with AI) before launching Graveyard Ops."
         ]
@@ -498,6 +534,2531 @@
         "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/52",
         "permission_status": "pending_permission",
         "notes": "Core Pack mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-text-polish-patch",
+      "name": "PvZ GW1 Text Polish Patch",
+      "version": "3.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "gw1-text-polish-patch.fbmod",
+      "install_relpath": "mods/core/gw1-text-polish-patch.fbmod",
+      "size_bytes": 6802,
+      "sha256": "edbb8caddc8a40bd280b1afda4b197ef23c3cf1ad5bf30b0b3658b674804668a",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Fixes Stickerbook weapon upgrade card icons (Hockey Star / Goalie Star) and capitalization/description typos.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1385870786027323412",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "consistent-sensitivity",
+      "name": "Consistent Sensitivity",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "consistent-sensitivity.fbmod",
+      "install_relpath": "mods/core/consistent-sensitivity.fbmod",
+      "size_bytes": 91393,
+      "sha256": "15717560ed1828a2a2da5faee07f160695151ca908358526f647e768ada62a11",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Normalizes mouse/aim sensitivity cleanly across characters, abilities, and zoom states.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1452197922228797440",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "infinity-fix",
+      "name": "Infinity Fix",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "infinity-fix.fbmod",
+      "install_relpath": "mods/core/infinity-fix.fbmod",
+      "size_bytes": 1499257,
+      "sha256": "0b36aaf61e4e229b9bb44ca5144f2b7a07f12e9d3b9f99ba5024507f011e69c6",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Fixes the broken spawn-selector infinity symbol in HUD scaling.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1478641851950174228",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "quick-start-coop",
+      "name": "Quick Start Co-Op",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "quick-start-coop.fbmod",
+      "install_relpath": "mods/core/quick-start-coop.fbmod",
+      "size_bytes": 23123,
+      "sha256": "3b133e5a3ba6dcc7a165f7281e243bf1cc0ec7796b3c2c6830a91dee8e0edb28",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Unlocks instant countdown bypass in Garden Ops lobbies without waiting on all players.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1465592821753974928",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "size-camera",
+      "name": "Larger Boss Mode Camera",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "size-camera.fbmod",
+      "install_relpath": "mods/core/size-camera.fbmod",
+      "size_bytes": 3883,
+      "sha256": "0ee34032a23b19b87690bba65b324ac375c496b73663c4c14be616610b553c66",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Expands the Boss Mode commander vision camera frame for clearer map visibility.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1364760884387381368",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "archaeologist-paleontologist-fix",
+      "name": "Archaeologist & Paleontologist Weapon Fix",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "archaeologist-paleontologist-fix.fbmod",
+      "install_relpath": "mods/core/archaeologist-paleontologist-fix.fbmod",
+      "size_bytes": 2340,
+      "sha256": "d3aa55eca8ab170349717510cb95cacc85fae23abbffc6e9c29e643087ef6e89",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Fixes missing/incorrect gold weapon textures on Archaeologist and Paleontologist Scientist variants.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1409510213006000178",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "beta-hud-imitation",
+      "name": "GW1 Beta HUD Imitation",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "beta-hud-imitation.fbmod",
+      "install_relpath": "mods/core/beta-hud-imitation.fbmod",
+      "size_bytes": 806177,
+      "sha256": "a3b0f8f510f81ed4478cb8eda7caa30b042fbf79a9862941fc0848a06e62f4c8",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Restores E3/Beta GW1 HUD layout and early ability icons.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "alpha-hud-replica",
+          "beta-hud-gravedigger",
+          "peashooter-hud-icon",
+          "sunflower-hud-icon",
+          "ui-damage-size",
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overlaps shared HUD atlases with UI Remastered, Alpha HUD Replica, Sunflower/Peashooter HUD portraits, and UI Damage Size.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1357729260529254480",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-mesh-import-character-pack",
+      "name": "GW1 Mesh Import Character Pack",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "gw1-mesh-import-character-pack.fbmod",
+      "install_relpath": "mods/core/gw1-mesh-import-character-pack.fbmod",
+      "size_bytes": 15828056,
+      "sha256": "6a8c59bd91e104204627cdbc141580c7314a8216162879708a61b8f54a13c187",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Purely visual GW2 variant swaps over existing classes: Scuba Soldier, Moto-X Star, Computer Scientist, and Rock Pea.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "gw1-character-pack",
+          "scuba-soldier-effects"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overlaps character meshes and variant names with GW1 Character Pack and Scuba Soldier Weapon Effects.",
+        "runtime_notes": [
+          "Loads after Fresh-Bloom and text patches so variant names stay accurate."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1440852771489185993",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "hotline-miami-colombian",
+      "name": "Hotline Miami Colombian Browncoat",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "hotline-miami-colombian.fbmod",
+      "install_relpath": "mods/core/hotline-miami-colombian.fbmod",
+      "size_bytes": 82355,
+      "sha256": "827b8ffc1abbb3d5260564f98651d032fa96682c24eb9d60f6ecca630d7e40b8",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Restyles standard Browncoat zombies in crisp Hotline Miami Colombian white suits.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1276563814183342274",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-sky-blue",
+      "name": "Nametag Color (Sky Blue)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-sky-blue.fbmod",
+      "install_relpath": "mods/core/nametag-sky-blue.fbmod",
+      "size_bytes": 9716,
+      "sha256": "2a53680aae027bc915226e42f4528241f78de5431f665e750417e74de0ad79f8",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Sky Blue.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "night-time-menu",
+      "name": "Night Time Menu Screen",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "night-time-menu.fbmod",
+      "install_relpath": "mods/core/night-time-menu.fbmod",
+      "size_bytes": 2411438,
+      "sha256": "6222ec62898dc1ff3eb162d10779c3d9b7f1a56cc19930da0b822021d73ae5c4",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Switches main menu panorama backdrops to atmospheric nighttime lighting.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overlaps UI Remastered menu panorama atlases.",
+        "runtime_notes": [
+          "Loads after Fresh-Bloom in Official so menu stays nighttime."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398838295756279920",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "restore-slenderman",
+      "name": "Restore Slender Man Easter Egg",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "restore-slenderman.fbmod",
+      "install_relpath": "mods/core/restore-slenderman.fbmod",
+      "size_bytes": 24223,
+      "sha256": "71e5b1333214e503d2822c23af6e6b6700308a6548ba6a817a0964b53eca6aac",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Restores the cut Slender Man Easter egg texture in Zomboss Estate.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1306373818239160341",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "scarecrow-chomper",
+      "name": "Scarecrow Chomper",
+      "version": "1.2",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "scarecrow-chomper.fbmod",
+      "install_relpath": "mods/core/scarecrow-chomper.fbmod",
+      "size_bytes": 6720702,
+      "sha256": "273de4575aa43d7974b2578679507bce0753bb53afa661f6e678a6913c330ba9",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Replaces the Garden Ops Sunflower scarecrow objective prop with a Chomper scarecrow.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1377442437018030212",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "suburban-flats-zombot-ambiance",
+      "name": "Suburban Flats Zombot Ambiance",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "suburban-flats-zombot-ambiance.fbmod",
+      "install_relpath": "mods/core/suburban-flats-zombot-ambiance.fbmod",
+      "size_bytes": 2432280,
+      "sha256": "36f0564157a063815cbbc3d03103beaa09a3c74689670383deed318353a761c8",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Restores unused Beta Zombot-fight storm ambiance on Suburban Flats.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1571197788899774666",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "sunflower-baldpatch",
+      "name": "Sunflower Baldpatch Fix",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "sunflower-baldpatch.fbmod",
+      "install_relpath": "mods/core/sunflower-baldpatch.fbmod",
+      "size_bytes": 12010403,
+      "sha256": "9c5e5c765198000ed772caa961a858ad45c30476b37d4682156f26603d9fce0d",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Fixes Sunflower head geometry clipping gaps beneath visor hats.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1553828114533064785",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "sunrise-main-street",
+      "name": "Sunrise Main Street",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "sunrise-main-street.fbmod",
+      "install_relpath": "mods/core/sunrise-main-street.fbmod",
+      "size_bytes": 20477,
+      "sha256": "59f5f9d24f8ce58364a52c4e3faaa29035294b5bce876ce0aea1d53de56553ad",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Re-lights Main Street (Day) with warm golden sunrise atmosphere.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "sunrise-main-street-nodof"
+        ],
+        "requires_tools": [],
+        "warning_message": "Alternative to Sunrise Main Street (No DOF).",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1570330008004599910",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "super-party-info",
+      "name": "Super Party Info HD",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "super-party-info.fbmod",
+      "install_relpath": "mods/core/super-party-info.fbmod",
+      "size_bytes": 775821,
+      "sha256": "18835e968dfbc8293eeadc3213c14e314abac6200e490f644a3b68b06851a7d7",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Upscales coop/party UI emblems and scoreboard status icons to crisp HD.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Shares partyinfo_i1 with UI Remastered.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1494630922618929223",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "beta-zombie-healing-audio",
+      "name": "Beta Zombie Healing Audio Restored",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "beta-zombie-healing-audio.fbmod",
+      "install_relpath": "mods/core/beta-zombie-healing-audio.fbmod",
+      "size_bytes": 11690,
+      "sha256": "0450f42b67d26c983f7899c30c4e32d76c2541dc9a482ab944ce8bd9de2bc2f6",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Restores unused Beta zombie heal-beam & heal-station audio cues.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1523038314435838112",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "e3-graveyard-ops-spawn-sound",
+      "name": "E3 Graveyard Ops Spawn Sound",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "e3-graveyard-ops-spawn-sound.fbmod",
+      "install_relpath": "mods/core/e3-graveyard-ops-spawn-sound.fbmod",
+      "size_bytes": 1158513,
+      "sha256": "3e9d78a2df7d645638563bc2d8837b88df5de2fd9fa3af07e979f1fe867f4840",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Replaces initial Co-Op spawn sting with the leaked E3 zombie spawn theme.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1435062858449682534",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "extended-sound-range",
+      "name": "Extended Volume Slider Range",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "extended-sound-range.fbmod",
+      "install_relpath": "mods/core/extended-sound-range.fbmod",
+      "size_bytes": 2422,
+      "sha256": "4843f30c0a87149c96d99a333bb44bc4c7de2b0a6c30adf71816561fdaab5c90",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Expands audio volume slider granularity beyond stock presets.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1338302054006919199",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "higher-quality-soundtrack",
+      "name": "Higher Quality Soundtrack",
+      "version": "1.5",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "higher-quality-soundtrack.fbmod",
+      "install_relpath": "mods/core/higher-quality-soundtrack.fbmod",
+      "size_bytes": 177632025,
+      "sha256": "f6511502141d21453b9b74af68f80bea6778a493d37f62d5d1e42ee75b40c3a7",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Upgrades GW1 music tracks to full-bitrate lossless-mastered audio (177.6 MB).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Loads after Fresh-Bloom so remastered Giga Gargantuar & wave tracks win."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1448886414690484264",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "less-splatty-crossbow",
+      "name": "Less Splatty Centurion Crossbow Audio",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "less-splatty-crossbow.fbmod",
+      "install_relpath": "mods/core/less-splatty-crossbow.fbmod",
+      "size_bytes": 435655,
+      "sha256": "e11f7d12078c02a0cc96616246459257118d34c53d7a45c7d98ac0f5b1a579b6",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Cleaner GW2-ported firing sound effect for Centurion's crossbow.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1426262867929464882",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-cosmetic-restrictions",
+      "name": "No Cosmetic Restrictions",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-cosmetic-restrictions.fbmod",
+      "install_relpath": "mods/core/no-cosmetic-restrictions.fbmod",
+      "size_bytes": 483432,
+      "sha256": "d1ebbbc7dc57f4a1c19998081ba60ec09e9f91a1644a9c1823d3eb8fe6e5b75d",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Removes equip-slot locks so hats, glasses, and facial accessories combine freely.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Alters cosmetic slot unlock permissions; enabled by default only in Private.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1328488598177320970",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-polish-patch",
+      "name": "GW1 Polish Patch",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "gw1-polish-patch.fbmod",
+      "install_relpath": "mods/core/gw1-polish-patch.fbmod",
+      "size_bytes": 1125071,
+      "sha256": "816bc32aca77090d16fa368ccf18bee7b7915d1c902f7796dc71d1e4a4efcabd",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "gameplay",
+      "description": "Fixes projectile velocity inheritance bugs, HBAO options, spawn animations, taunt camera lock, and restores the console intro.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-ops-full-regen"
+        ],
+        "requires_tools": [],
+        "warning_message": "Modifies weapon projectile inheritance and class EBXs plus Press Enter boot intro; recommended for Private rather than Official EA.",
+        "runtime_notes": [
+          "Conflicts with GW1 Ops Full Regen on all 8 base character class EBXs."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1276356323327475814",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-pre-round",
+      "name": "No Pre Round",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-pre-round.fbmod",
+      "install_relpath": "mods/core/no-pre-round.fbmod",
+      "size_bytes": 3883,
+      "sha256": "9e0cedbe57ab572be076a0072b9d0daf5a416a968cfb292865a0ce86e94cf36d",
+      "download_policy": "auto_on_setup",
+      "default_enabled": true,
+      "opt_in_mutator": false,
+      "category": "gameplay",
+      "description": "Skips the pre-round waiting timer when hosting Garden Ops.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Edits co-op gamemode flow; only needed for Private or local Co-Op hosting.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1381470603181035540",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "69-fov-mod",
+      "name": "Wider FOV (1.6x Multiplier)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "69-fov-mod.fbmod",
+      "install_relpath": "mods/core/69-fov-mod.fbmod",
+      "size_bytes": 1825495,
+      "sha256": "dc6d26856741d890af525b8710a782d254ef897fe8a211f2e22453114274a873",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Applies a 1.6x InfantryFOVMultiplier across Garden Ops and Multiplayer (tune GstRender.FieldOfView 69).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "change-fov-ops",
+          "gw1-privateplay-ai"
+        ],
+        "requires_tools": [],
+        "warning_message": "Alternative to Wider FOV (~95 FOV), and shares 4 map leveldata EBXs with GW1 PrivatePlay (with AI).",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1400599323259043912",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "acorn-and-oak-gw1",
+      "name": "Acorn and Oak in GW1",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "acorn-and-oak-gw1.fbmod",
+      "install_relpath": "mods/core/acorn-and-oak-gw1.fbmod",
+      "size_bytes": 67396515,
+      "sha256": "ad5802f82211d48f5a3437a382fb693bafe6ce362f83d2a82b382982a832d262",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gameplay",
+      "description": "Imports BFN Acorn & Oak mechanics into GW1 (shares character kits/networkregistry with PrivatePlay).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-privateplay-ai"
+        ],
+        "requires_tools": [],
+        "warning_message": "Modifies playable character kits and NetworkRegistry; incompatible with Official EA and conflicts with GW1 PrivatePlay (with AI).",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1413631162827407440",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "all-billboards",
+      "name": "All Billboards (Multilingual)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "all-billboards.fbmod",
+      "install_relpath": "mods/core/all-billboards.fbmod",
+      "size_bytes": 4905583,
+      "sha256": "769b2a68d561f0d459483357c911edc3cc63d4f29ea37527144149e171c9563c",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Restores rotating live-era EA event billboards and localized banners in the main menu.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overwrites UI Remastered menu billboards and shares menu panorama assets.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1566558554360651847",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "alpha-hud-replica",
+      "name": "Alpha HUD Replica",
+      "version": "1.0F",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "alpha-hud-replica.fbmod",
+      "install_relpath": "mods/core/alpha-hud-replica.fbmod",
+      "size_bytes": 3939313,
+      "sha256": "1d4dbfe99df8d4634c36acdc90426154c3c995973456a8b5b24ae005ee3a2c28",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "1:1 replica of early GW1 Alpha HUD with class ammo icons and old spawn/death screens (No 3D skewing edition).",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/49",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "beta-hud-gravedigger",
+          "beta-hud-imitation",
+          "peashooter-hud-icon",
+          "sunflower-hud-icon",
+          "ui-damage-size",
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overlaps shared HUD files with GW1 Beta HUD Imitation and UI Remastered.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/49",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "beta-hud-gravedigger",
+      "name": "GW1 Beta HUD (Gravedigger Variant)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "beta-hud-gravedigger.fbmod",
+      "install_relpath": "mods/core/beta-hud-gravedigger.fbmod",
+      "size_bytes": 806822,
+      "sha256": "4cb2fd51e08305d2154eb82428ddbcad05df168d3e55fc30b4037d2e9b5e8c11",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "E3/Beta HUD variant that replaces the Scientist icon with the scrapped Gravedigger icon.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "alpha-hud-replica",
+          "beta-hud-imitation",
+          "peashooter-hud-icon",
+          "sunflower-hud-icon",
+          "ui-damage-size",
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Alternative to standard GW1 Beta HUD Imitation v1.1.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1357729260529254480",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "bfn-voice-actors",
+      "name": "BFN Voice Actors for GW1",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "bfn-voice-actors.fbmod",
+      "install_relpath": "mods/core/bfn-voice-actors.fbmod",
+      "size_bytes": 99269468,
+      "sha256": "6cd3d427955802cc233bb830ede0e95dd005e1a95275e1a15395d57828673d88",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Imports Battle for Neighborville plant and zombie voice lines into GW1 (94.7 MB).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1351948025055940668",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "bigger-better-jukebox",
+      "name": "Bigger and Better Jukebox GW1",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "bigger-better-jukebox.fbmod",
+      "install_relpath": "mods/core/bigger-better-jukebox.fbmod",
+      "size_bytes": 579182794,
+      "sha256": "4324d7d2a93680a79778c305d2a0f6d00aad26c9358015927c7ac02db5cb0fe5",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Replaces Ops normal/boss/special wave themes with custom remixed & Pizza Time tracks (552 MB).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Load after Higher Quality Soundtrack if you want custom jukebox Ops tracks to win."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1493405715220398154",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "cactus-canyon-sunset",
+      "name": "New Cactus Canyon Sunset Lighting",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "cactus-canyon-sunset.fbmod",
+      "install_relpath": "mods/core/cactus-canyon-sunset.fbmod",
+      "size_bytes": 2808819,
+      "sha256": "74f7d2c8b775eaf2cb367105b83cf8dd46e90b1d152ed5d89a0e793a23ff801c",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Re-lights Cactus Canyon, Jewel Junction, and Crash Course with warm sunset skies.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Compatible with Fresh-Bloom; overrides Performance Lighting on Cactus Canyon/desert visenvs."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1570807606157778955",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "change-fov-ops",
+      "name": "Wider FOV (Ops & MP, ~95 FOV)",
+      "version": "1.3",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "change-fov-ops.fbmod",
+      "install_relpath": "mods/core/change-fov-ops.fbmod",
+      "size_bytes": 299339,
+      "sha256": "729b935ba55807827dcc677ac745e79c1b3b4d800926bf8f06fadb07f9333654",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Widens field of view in both Garden Ops and Multiplayer (~1.3x multiplier).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "69-fov-mod",
+          "gw1-privateplay-ai"
+        ],
+        "requires_tools": [],
+        "warning_message": "Alternative to 69 FOV 1.6x Multiplier, and shares 4 map leveldata EBXs with GW1 PrivatePlay (with AI).",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1350875201205964940",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "cheetos-burrow",
+      "name": "Cheetos Burrow",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "cheetos-burrow.fbmod",
+      "install_relpath": "mods/core/cheetos-burrow.fbmod",
+      "size_bytes": 5266072,
+      "sha256": "eb248c32cf52a7923eac91b249893cbc68ce1494062f6a227a09419fa7e67225",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Restores promotional Cheetos orange Cheesy Burrow textures, VFX, and audio.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1375988826614534234",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "cheetos-hat",
+      "name": "Cheetos Hat Unlock",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "cheetos-hat.fbmod",
+      "install_relpath": "mods/core/cheetos-hat.fbmod",
+      "size_bytes": 61371,
+      "sha256": "7099e2b10069b1287a513f5d63501de3ece653495023127d017bf166f246f07f",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Unlocks the promotional Cheetos bag hat across Cactus, Scientist, and Soldier (shares 3 kit EBXs with PrivatePlay).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-privateplay-ai"
+        ],
+        "requires_tools": [],
+        "warning_message": "Modifies character kit EBXs shared with GW1 PrivatePlay (with AI).",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1357417479365857513",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "driftwood-shores-twilight",
+      "name": "New Driftwood Shores Twilight Lighting",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "driftwood-shores-twilight.fbmod",
+      "install_relpath": "mods/core/driftwood-shores-twilight.fbmod",
+      "size_bytes": 2042397,
+      "sha256": "8628c16a5597af2dacdd94d66b22bd337fe396a5c08850765bbf3e5f69444e47",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Applies twilight/moonlit lighting across Driftwood Shores, Port Scallywag, and Sharkbite Shores.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Compatible with Fresh-Bloom; overrides Night Maps/Performance Lighting on coastal visenvs."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1570806819863920802",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "dualsense-button-icons",
+      "name": "DualSense Button Icons",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "dualsense-button-icons.fbmod",
+      "install_relpath": "mods/core/dualsense-button-icons.fbmod",
+      "size_bytes": 3121252,
+      "sha256": "c63a794f5c7932257bd3a122f7022724641cfae0765de2cc44d05add39c1943e",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Replaces Xbox controller glyphs with PlayStation DualSense button prompts (addon for UI Remastered).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Requires UI Remastered enabled ahead of this mod in load order."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1480126900272627763",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "endless-ops",
+      "name": "Endless Ops",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "endless-ops.fbmod",
+      "install_relpath": "mods/core/endless-ops.fbmod",
+      "size_bytes": 1131276,
+      "sha256": "e28f9d06587ac6865d4129431de01b3deecd64c88fec20b2b98d24c06b26b599",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Removes the Wave 10 extraction limit so Garden Ops scales endlessly.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "ops-kaizo"
+        ],
+        "requires_tools": [],
+        "warning_message": "Host-only Private Co-Op mode; conflicts with OPS Kaizo on shared difficulty settings.",
+        "runtime_notes": [
+          "Place OPS Expanded NEXUS below Endless Ops if combining them."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1276278607685091368",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "garg-invasion",
+      "name": "Gargantuar Invasion (Ops)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "garg-invasion.fbmod",
+      "install_relpath": "mods/core/garg-invasion.fbmod",
+      "size_bytes": 24875,
+      "sha256": "80f88ca4a21a38ccd19659b01116d3a1a8c25aaaa8fadfc0ae76295a2635b058",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Turns standard Ops Browncoat waves into relentless Gargantuar swarms.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Host-only Private Ops challenge mutator.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1276272576515018782",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-character-pack",
+      "name": "GW1 Character Pack (Citron, Imp & Variants)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "gw1-character-pack.fbmod",
+      "install_relpath": "mods/core/gw1-character-pack.fbmod",
+      "size_bytes": 199407296,
+      "sha256": "78f556f19f7e152c23b3a204e7db8f1c3f8e68e4a15d8af6d71fe5f58d965a1a",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Adds GW2 classes (Citron, Imp) and new variants with bundled PrivatePlay AI support (190 MB).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-mesh-import-character-pack",
+          "gw1-privateplay-ai"
+        ],
+        "requires_tools": [],
+        "warning_message": "Bundles PrivatePlay AI internally and modifies kits/NetworkRegistry: disable GW1 PrivatePlay (with AI) and GW1 Mesh Import Character Pack before enabling.",
+        "runtime_notes": [
+          "Turn OFF GW1 PrivatePlay (with AI) and GW1 Mesh Import Character Pack when using this total conversion."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1481776938635755530",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-music-expansion",
+      "name": "GW1 Music Expansion",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "gw1-music-expansion.fbmod",
+      "install_relpath": "mods/core/gw1-music-expansion.fbmod",
+      "size_bytes": 274360872,
+      "sha256": "d780fb4f46da350141aedca3e2ed021583a6fa0b9f7dc3154b481d2f5b86620a",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "audio",
+      "description": "Expands frontend menu, loading, and Ops playlists with additional GW1/custom tracks (262 MB).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Shares menu/loading/Ops music pointers with Higher Quality Soundtrack and Bigger Jukebox."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1471994762989928534",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-ops-full-regen",
+      "name": "GW1 Ops Full Regen",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "gw1-ops-full-regen.fbmod",
+      "install_relpath": "mods/core/gw1-ops-full-regen.fbmod",
+      "size_bytes": 317015,
+      "sha256": "a3d08b83c585e53c9a7075e2676d682d925d17e9c046dee2fa35d50e9f0e1518",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": true,
+      "category": "gameplay",
+      "description": "Allows all classes to heal to 100% HP continuously even while firing (host-only).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-polish-patch"
+        ],
+        "requires_tools": [],
+        "warning_message": "Gameplay balance cheat + modifies all 8 base character class EBXs shared with GW1 Polish Patch.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1462737690448494814",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "gw1-toggle-aim",
+      "name": "Toggle Aim",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "gw1-toggle-aim.fbmod",
+      "install_relpath": "mods/core/gw1-toggle-aim.fbmod",
+      "size_bytes": 3424,
+      "sha256": "dc4e1ac8ce78c01739dedb222b4f179a4888465f55edf5445291e1430d079673",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Switches weapon zoom from hold-to-aim to click-to-toggle.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1462735863568924746",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "lod-b-gone",
+      "name": "LOD-B-Gone GW1",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "lod-b-gone.fbmod",
+      "install_relpath": "mods/core/lod-b-gone.fbmod",
+      "size_bytes": 53696,
+      "sha256": "b71c2d28587d3da0296d4db94026ad4b725eb1437151ec8ab9f3435bf1b0ce6b",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Forces full-detail models at all draw distances by disabling mesh LOD downgrades (reduces FPS).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Expect higher GPU/VRAM load at long sightlines."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1477630373512085727",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-blue",
+      "name": "Nametag Color (Blue)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-blue.fbmod",
+      "install_relpath": "mods/core/nametag-blue.fbmod",
+      "size_bytes": 9532,
+      "sha256": "c888e101116ddba1f4667b1c1c1cb63e977a254ab7b01a1cf7c7720167c019ed",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Blue.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-green",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-green",
+      "name": "Nametag Color (Green)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-green.fbmod",
+      "install_relpath": "mods/core/nametag-green.fbmod",
+      "size_bytes": 9517,
+      "sha256": "57488b27c7f6fa30abf41d653ec05b5881422d7c2b581542c6882eb49f244553",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Green.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-orange",
+      "name": "Nametag Color (Orange)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-orange.fbmod",
+      "install_relpath": "mods/core/nametag-orange.fbmod",
+      "size_bytes": 9858,
+      "sha256": "7ebee3541d23fd5693777c4ea3f4c1c7a91f65c2d6ff78d617f5fa3e9834401e",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Orange.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-pink",
+      "name": "Nametag Color (Pink)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-pink.fbmod",
+      "install_relpath": "mods/core/nametag-pink.fbmod",
+      "size_bytes": 9791,
+      "sha256": "1a2e9afcb00b761c3cb6b8dc3880f018fde9f28f826a01d94b4320ab497d0b11",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Pink.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-orange",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-purple",
+      "name": "Nametag Color (Purple)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-purple.fbmod",
+      "install_relpath": "mods/core/nametag-purple.fbmod",
+      "size_bytes": 9980,
+      "sha256": "2f0700a80f0148706b5ee86233250f565b808077ddf72ef0dacf5a9bc90cfe3b",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Purple.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-red",
+      "name": "Nametag Color (Red)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-red.fbmod",
+      "install_relpath": "mods/core/nametag-red.fbmod",
+      "size_bytes": 9019,
+      "sha256": "c01187b502df34bd4d871eaee6b87be272690684ac6ae5d6ceabb1fc4ee0371c",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Red.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-sky-blue",
+          "nametag-white",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-white",
+      "name": "Nametag Color (White)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-white.fbmod",
+      "install_relpath": "mods/core/nametag-white.fbmod",
+      "size_bytes": 9009,
+      "sha256": "ab63f85b0de043f4169cbd6cb0721fd735c86b0a8db851683515ceaddfcc5ba2",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to White.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-yellow"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "nametag-yellow",
+      "name": "Nametag Color (Yellow)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "nametag-yellow.fbmod",
+      "install_relpath": "mods/core/nametag-yellow.fbmod",
+      "size_bytes": 9087,
+      "sha256": "aa8034f95fd960a796df80111b98a49c295edbce5d5a097f18b185f53d0a4555",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Changes invited EA friends' in-game nametag color to Yellow.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "nametag-blue",
+          "nametag-green",
+          "nametag-orange",
+          "nametag-pink",
+          "nametag-purple",
+          "nametag-red",
+          "nametag-sky-blue",
+          "nametag-white"
+        ],
+        "requires_tools": [],
+        "warning_message": "Mutually exclusive with other Nametag Color mods.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1398319955203854486",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-camera-tilt",
+      "name": "No Camera Tilt",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-camera-tilt.fbmod",
+      "install_relpath": "mods/core/no-camera-tilt.fbmod",
+      "size_bytes": 299713,
+      "sha256": "6fec55dc6c0c633415bc4e5e614ee0f556f58884828a42c85f69779409a5e280",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "qol",
+      "description": "Disables subtle screen camera roll when strafing or landing.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1452198154194780321",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-decals",
+      "name": "No Decals",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-decals.fbmod",
+      "install_relpath": "mods/core/no-decals.fbmod",
+      "size_bytes": 233910,
+      "sha256": "12af8207e89d0c2d9f8e425251a029fa832c5394403eb8bfd9f7ab29426cbf80",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Strips bullet holes, scorch marks, and floor decals to cut visual clutter.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1424774988698882109",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-dof",
+      "name": "No Depth Of Field",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-dof.fbmod",
+      "install_relpath": "mods/core/no-dof.fbmod",
+      "size_bytes": 248108,
+      "sha256": "881570d111e7d1a8cf392b4e12adb4b3d400bbb51b1d4b61356070a793bbbb04",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Disables post-processing background blur across all GW1 maps for sharper long-range visibility.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Overrides Sunrise Main Street DOF on Main Street if loaded later."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1440498017496207495",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-fx",
+      "name": "No FX Mod",
+      "version": "1.2",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-fx.fbmod",
+      "install_relpath": "mods/core/no-fx.fbmod",
+      "size_bytes": 329101,
+      "sha256": "04c9e132d1e6d4c2ea46f49dabe210d5b7d0bb4c9e8d54e653323daf32e5b3b6",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Removes heavy muzzle flashes, smoke, and ability particle clutter for FPS/clarity.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1365426924049924249",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "no-fx-future-plasma",
+      "name": "No FX Addon: Future Cactus & Plasma Pea",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "no-fx-future-plasma.fbmod",
+      "install_relpath": "mods/core/no-fx-future-plasma.fbmod",
+      "size_bytes": 18714,
+      "sha256": "7f7de7c9d71135b3e57265a0d81700ced0eba271b388f06f73eef77913a5d157",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Extends No FX particle removal to charged Future Cactus and Plasma Pea projectiles.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1365426924049924249",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "ops-expanded-nexus",
+      "name": "OPS Expanded & Enhanced",
+      "version": "1.3",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "ops-expanded-nexus.fbmod",
+      "install_relpath": "mods/core/ops-expanded-nexus.fbmod",
+      "size_bytes": 13523778,
+      "sha256": "d9981d4105db5555da30f5071bac068b7d4cdfb2a4caa303e352867e645cd9bf",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Overhauls Garden Ops with extra special waves, hero bosses, and expanded spawns.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/70",
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "ops-kaizo"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overlaps 379 AI/wave assets with OPS Kaizo; place below Endless Ops if stacking.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/70",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "ops-kaizo",
+      "name": "OPS Kaizo",
+      "version": "1.1.9",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "ops-kaizo.fbmod",
+      "install_relpath": "mods/core/ops-kaizo.fbmod",
+      "size_bytes": 17287507,
+      "sha256": "28dcadcc619ecff9ec51d5f5088f20cec23c3cb65184883a4698996b70d42aa3",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Hardcore Kaizo difficulty overhaul for Garden Ops.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "endless-ops",
+          "gw1-privateplay-ai",
+          "ops-expanded-nexus"
+        ],
+        "requires_tools": [],
+        "warning_message": "Conflicts with GW1 PrivatePlay (with AI), OPS Expanded, and Endless Ops.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1567140869025300540",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "peashooter-hud-icon",
+      "name": "Peashooter Portrait HUD",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "peashooter-hud-icon.fbmod",
+      "install_relpath": "mods/core/peashooter-hud-icon.fbmod",
+      "size_bytes": 29868,
+      "sha256": "3e2d4bd616664e737c453a9ca054d261c975c000dbd955b73e004ea681661724",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Animated-style Peashooter health portrait icon.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "alpha-hud-replica",
+          "beta-hud-gravedigger",
+          "beta-hud-imitation",
+          "sunflower-hud-icon",
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Shares healthinfo_i8 atlas with Sunflower Portrait HUD and Beta/Alpha/UI Remastered HUD overhauls.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1530219315058573322",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "pink-virtual-camo-allstar",
+      "name": "Pink Virtual Camo (All-Star)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "pink-virtual-camo-allstar.fbmod",
+      "install_relpath": "mods/core/pink-virtual-camo-allstar.fbmod",
+      "size_bytes": 2992325,
+      "sha256": "e4521ed510fa6b9fa9cab5f2b4596b5f143f85d64a6f1857cb97d57aa9bc2a8b",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Digital pink virtual camo skin for All-Star variants.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1280420020484177993",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "pink-virtual-camo-soldier",
+      "name": "Pink Virtual Camo (Soldier)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "pink-virtual-camo-soldier.fbmod",
+      "install_relpath": "mods/core/pink-virtual-camo-soldier.fbmod",
+      "size_bytes": 895780,
+      "sha256": "0a5cb355f47e49b2e36e1e4b21c7248d860705e99540701d161a20aa924efde1",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Digital pink virtual camo skin for Foot Soldier variants.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1280420020484177993",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "plasma-chomp-skin",
+      "name": "Plasma Chomper (Electric Skin)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "plasma-chomp-skin.fbmod",
+      "install_relpath": "mods/core/plasma-chomp-skin.fbmod",
+      "size_bytes": 2048936,
+      "sha256": "a3108b2776b6e6e53f8e3b17954125d3f8ce5155785452b1a244d7015d0bf027",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Reskins Power Chomper into glowing Plasma Chomper.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1471232672700305511",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "pro-hud",
+      "name": "ProHUD",
+      "version": "1.0F",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "pro-hud.fbmod",
+      "install_relpath": "mods/core/pro-hud.fbmod",
+      "size_bytes": 1940696,
+      "sha256": "4a7acc55f003f0a393baebdf5bdea06fbbf9a2aa59afff208ac6778b5eef2d9b",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Cleaner competitive minimap/ability HUD layout built on top of UI Remastered.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/47",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Requires UI Remastered enabled ahead of this mod in load order."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/47",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "scuba-soldier-effects",
+      "name": "Scuba Soldier Weapon VFX",
+      "version": "2.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "scuba-soldier-effects.fbmod",
+      "install_relpath": "mods/core/scuba-soldier-effects.fbmod",
+      "size_bytes": 8894331,
+      "sha256": "dc7631b32118349805b415c7d6aae32cfe7c34c126feb0e0de4f0bd1eb3252c6",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Adds sonar and bubble projectile effects to Scuba Soldier/Tank Commander (edits megacannon EBXs).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [
+          "gw1-mesh-import-character-pack"
+        ],
+        "requires_tools": [],
+        "warning_message": "Modifies Tank Commander weapon/rocket EBXs and duplicates Scuba Soldier meshes in GW1 Mesh Import Character Pack.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1276272112469934183",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "shuffled-skies",
+      "name": "Shuffled Skies",
+      "version": "1.1",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "shuffled-skies.fbmod",
+      "install_relpath": "mods/core/shuffled-skies.fbmod",
+      "size_bytes": 6225004,
+      "sha256": "914f6b2799ca94192c5f03058fc9e5b55d256d5bd7815304787a80e5283e42e4",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Swaps skybox panoramas across maps (day, dusk, overcast, and night combinations).",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Shares sky panoramas with PvZ GW1 - Night Maps."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1334017651223298128",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "splitscreen-gw1",
+      "name": "PC Splitscreen Enabler",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "splitscreen-gw1.fbmod",
+      "install_relpath": "mods/core/splitscreen-gw1.fbmod",
+      "size_bytes": 36807,
+      "sha256": "b60fc1970e136a9183f663721056c124473cdef9ec91d434815d03fa6775c39d",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Enables local controller splitscreen mode in GW1 on PC.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Intended for offline/local Private sessions.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1423814995916886200",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "sunflower-hud-icon",
+      "name": "Sunflower Portrait HUD",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "sunflower-hud-icon.fbmod",
+      "install_relpath": "mods/core/sunflower-hud-icon.fbmod",
+      "size_bytes": 30186,
+      "sha256": "7e00e5aad82c257836dce9840a077dea7410a9f8770c29f9e7032ffcf473c75c",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Custom stylized Sunflower health portrait icon.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "alpha-hud-replica",
+          "beta-hud-gravedigger",
+          "beta-hud-imitation",
+          "peashooter-hud-icon",
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Shares healthinfo_i8 atlas with Peashooter Portrait HUD and Beta/Alpha/UI Remastered HUD overhauls.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1528818785249656923",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "sunrise-main-street-nodof",
+      "name": "Sunrise Main Street (No DOF)",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "sunrise-main-street-nodof.fbmod",
+      "install_relpath": "mods/core/sunrise-main-street-nodof.fbmod",
+      "size_bytes": 20524,
+      "sha256": "df96cab8b49263bd192070ef20a57eb1b059977eac527d233ef2adecd4cd73c3",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Golden sunrise lighting for Main Street with Depth of Field blur disabled.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "sunrise-main-street"
+        ],
+        "requires_tools": [],
+        "warning_message": "Alternative to standard Sunrise Main Street.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1570330008004599910",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "super-waves-ops",
+      "name": "Super Waves Almost Always",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "super-waves-ops.fbmod",
+      "install_relpath": "mods/core/super-waves-ops.fbmod",
+      "size_bytes": 25100,
+      "sha256": "b0b193d5125cf7dc9c63df3fc29a0fdb2e3876cf4cae33a9c1a65d43a8a313f9",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "gamemode",
+      "description": "Heavily boosts Super Boss Wave spin odds during Garden Ops slot rolls.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [
+          "official_ea"
+        ],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": "Host-only Private Ops wave mutator.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1575582489907306659",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "ui-damage-size",
+      "name": "Larger UI Damage Numbers",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "ui-damage-size.fbmod",
+      "install_relpath": "mods/core/ui-damage-size.fbmod",
+      "size_bytes": 204551,
+      "sha256": "5c3eded0bdbfee1a99aa9d32b87edf32ae61eace409791cd0042c88ae0f412f8",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Scales floating 3D hit/damage numbers up for clearer combat readability.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "alpha-hud-replica",
+          "beta-hud-gravedigger",
+          "beta-hud-imitation",
+          "ui-remastered"
+        ],
+        "requires_tools": [],
+        "warning_message": "Shares hud3diconswin32 with GW1 Beta HUD Imitation, Alpha HUD Replica, and UI Remastered.",
+        "runtime_notes": []
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1382535954681827502",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "ui-remastered",
+      "name": "UI Remastered",
+      "version": "1.0F",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 4,
+      "asset_filename": "ui-remastered.fbmod",
+      "install_relpath": "mods/core/ui-remastered.fbmod",
+      "size_bytes": 281505714,
+      "sha256": "42741b64b3cc71a1c6eca7612edb35a3f150343d726f9cb6c6e430a4ac96efb5",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Complete GW2/BFN-inspired HD interface overhaul required by DualSense Button Icons and ProHUD.",
+      "external_url": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/46",
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [
+          "all-billboards",
+          "alpha-hud-replica",
+          "beta-hud-gravedigger",
+          "beta-hud-imitation",
+          "night-time-menu",
+          "peashooter-hud-icon",
+          "sunflower-hud-icon",
+          "super-party-info",
+          "ui-damage-size"
+        ],
+        "requires_tools": [],
+        "warning_message": "Overwrites HUD atlases, party info, menu panoramas, and billboards used by Beta/Alpha HUD, Night Time Menu, and All Billboards.",
+        "runtime_notes": [
+          "Load ahead of DualSense Button Icons and ProHUD."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/46",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
+    },
+    {
+      "id": "wallnut-hills-overcast",
+      "name": "New Wallnut Hills Lighting",
+      "version": "1.0",
+      "tier": "core",
+      "format": "fbmod",
+      "fbmod_version": 5,
+      "asset_filename": "wallnut-hills-overcast.fbmod",
+      "install_relpath": "mods/core/wallnut-hills-overcast.fbmod",
+      "size_bytes": 2411377,
+      "sha256": "7587e5aabde2bf38f390bbffdc1be16d8c8f366d436a19dfec9bf0969589ae6f",
+      "download_policy": "manual",
+      "default_enabled": false,
+      "opt_in_mutator": false,
+      "category": "visuals",
+      "description": "Applies moody overcast visual environment lighting across Wallnut Hills and frontend vista.",
+      "external_url": null,
+      "guardrails": {
+        "warn_in_modes": [],
+        "conflicts_with": [],
+        "requires_tools": [],
+        "warning_message": null,
+        "runtime_notes": [
+          "Compatible with Fresh-Bloom."
+        ]
+      },
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://discord.com/channels/472147821378928650/1570805925151903877",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
       }
     }
   ]

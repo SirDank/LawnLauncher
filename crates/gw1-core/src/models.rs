@@ -154,14 +154,14 @@ pub struct GuardrailFinding {
 /// Computes Frosty compile load-order priority (lower loads earlier; later mods override earlier
 /// ones on shared assets):
 /// `QoL / Network (0)` -> `Gamemode / Gameplay (1)` -> `Local Imports (2)` ->
-/// `Visuals & UI Overhauls (3)` -> `Opt-in Mutators / Utilities (4)` -> `Diagnostics Last (5)`.
+/// `Visuals, UI & Audio Overhauls (3)` -> `Opt-in Mutators / Utilities (4)` -> `Diagnostics Last (5)`.
 pub fn recommended_mod_load_rank(mod_record: &ModRecord) -> (u8, u8, String, String) {
     let cat = mod_record.category.to_ascii_lowercase();
     let layer = if cat == "diagnostic" || mod_record.id == "did-my-mods-load" {
         5
     } else if mod_record.opt_in_mutator || cat == "utility" {
         4
-    } else if cat == "visuals" {
+    } else if cat == "visuals" || cat == "audio" {
         3
     } else if mod_record.local_import || mod_record.tier == "local" || cat == "local" {
         2
@@ -174,10 +174,13 @@ pub fn recommended_mod_load_rank(mod_record: &ModRecord) -> (u8, u8, String, Str
     let sub_rank = match mod_record.id.as_str() {
         "gw1-faster-loading" => 0,
         "global-matchmaking" => 1,
+        "gw1-text-polish-patch" => 2,
         "gw1-privateplay-ai" => 0,
         "performance-lighting" => 1,
         "pvz-gw1-night-maps" => 2,
         "fresh-bloom" => 3,
+        "ui-remastered" => 4,
+        _ if cat == "audio" => 11,
         _ => 10,
     };
 
