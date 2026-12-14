@@ -819,9 +819,9 @@ mod tests {
         ] {
             let default_set: std::collections::HashSet<&str> = defaults.iter().copied().collect();
             for id in defaults {
-                let entry = by_id
-                    .get(id)
-                    .unwrap_or_else(|| panic!("{preset_name} default '{id}' missing from manifest"));
+                let entry = by_id.get(id).unwrap_or_else(|| {
+                    panic!("{preset_name} default '{id}' missing from manifest")
+                });
                 assert_eq!(
                     entry.download_policy, "auto_on_setup",
                     "{preset_name} default '{id}' must be auto_on_setup"
