@@ -54,20 +54,20 @@
 {/if}
 
 {#if launcher.coreFetchBanner.visible}
-  <section aria-label="Core pack sync status" class="surface-card mb-5 px-4 py-3">
+  <section aria-label="Curated mod sync status" class="surface-card mb-5 px-4 py-3">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 text-[13px]">
         {#if launcher.coreFetchBanner.error}
           <AlertTriangle size={15} class="shrink-0 text-[var(--status-warning)]" />
           <div>
-            <span class="font-medium text-[var(--fg-primary)]">Core Pack sync paused</span>
+            <span class="font-medium text-[var(--fg-primary)]">Curated mod sync paused</span>
             <span class="ml-2 text-[var(--fg-secondary)]">{launcher.coreFetchBanner.error}</span>
           </div>
         {:else}
           <Download size={15} class="shrink-0 text-[var(--accent)]" />
           <div>
             <span class="font-medium text-[var(--fg-primary)]">
-              Syncing Core Pack mods from mod-assets
+              Syncing curated mods from mod-assets
             </span>
             <span class="tabular ml-2 text-[var(--fg-secondary)]">
               {launcher.coreFetchBanner.completedCount}/{launcher.coreFetchBanner.totalCount}
@@ -100,7 +100,7 @@
     {#if !launcher.coreFetchBanner.error}
       <div
         role="progressbar"
-        aria-label="Core Pack mod sync progress"
+        aria-label="Curated mod sync progress"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progressPct}

@@ -2,7 +2,7 @@
 
 All notable changes to **LawnLauncher** are documented in this file.
 
-## [1.0.3] - 2026-12-11
+## [1.0.3] - 2026-12-15
 
 ### Security & Stock Game Safety
 - **Recursive `ModData` Catalog Protection**: `dir_contains_mutable_catalogs` now scans subdirectories recursively (skipping symlinks/reparse points) so nested DLC folders containing `layout.toc` / `cas.cat` / `initfs_Win32` are never junctioned into stock EA game files.
@@ -16,11 +16,11 @@ All notable changes to **LawnLauncher** are documented in this file.
 
 ### Frontend State, Accessibility & Tests
 - **Debounced Serialized Config Saves & Clean Load Order**: Added a debounced, serialized `ConfigSaveQueue` so rapid input edits never flood IPC or clobber newer optimistic state, fixed Up/Down load-order movement across interleaved disabled mods, deduplicated post-launch refreshes, and guarded Update actions while a launch or Cypress server is active.
-- **Keyboard Accessibility & Test Coverage**: Added `Tab` / `Shift+Tab` focus trapping inside `GuardrailModal` dialogs, scoped roving tabindex queries to direct children, synced workspace versions across Rust/Tauri/Node/`.NET 4.8` to `1.0.3`, and expanded unit tests across Rust and TypeScript.
+- **Keyboard Accessibility & Test Coverage**: Added `Tab` / `Shift+Tab` focus trapping inside `GuardrailModal` dialogs, scoped roving tabindex queries to direct children, synced workspace versions across Rust/Tauri/Node/`.NET 4.8` to `1.0.3`, added pure `resolveModToggleAction` gating and manifest integrity unit tests, and expanded test coverage across Rust and TypeScript.
 
 ### Curated Mod Library & Manual Download Gating
-- **Expanded 87-Mod Curated Pack (`mod-assets`)**: Expanded [`mods-manifest.json`](mods-manifest.json) from 13 to 87 static-named `.fbmod` mods (`25` Official default-ON, `29` Private default-ON, and `55` `manual` default-OFF alternatives spanning UI overhauls, lighting presets, audio packs, FOV/camera tweaks, Ops mutators, and character conversions), backed by SHA-256 verification and mutex `conflicts_with` guardrails.
-- **Explicit Download Gating for Default-OFF Mods**: Prevented `auto_on_setup` / background sync from fetching `manual` mods until the user clicks **Download**, disabling un-downloaded `manual` toggles cleanly in **Mods**, raised `MAX_BUNDLED_MOD_BYTES` to `750 MiB` (`579.2 MB` Jukebox support), updated Auto-Sort so `audio` and downstream UI/character overrides load after `Fresh-Bloom Remastered` (and `gw1-text-polish-patch` resolves cleanly beneath `gw1-mesh-import-character-pack`), and backed `mockBackend.ts` directly from `mods-manifest.json`.
+- **Expanded 87-Mod Curated Pack (`mod-assets`)**: Expanded [`mods-manifest.json`](mods-manifest.json) from 13 to 87 static-named `.fbmod` mods (`25` Official default-ON, `29` Private default-ON, and `55` `manual` default-OFF alternatives spanning UI overhauls, lighting presets, audio packs, FOV/camera tweaks, Ops mutators, and character conversions), backed by SHA-256 verification, complete `redistribution` metadata, and symmetric `conflicts_with` guardrails.
+- **Explicit Download Gating & Warm Launch Deduplication**: Prevented `auto_on_setup` / background sync from fetching `manual` mods until the user clicks **Download**, gated uninstalled `manual` opt-in mutators before opening confirmation dialogs (`resolveModToggleAction`), skipped redundant warm-launch SQLite queries when enabled mods are already synced, raised `MAX_BUNDLED_MOD_BYTES` to `750 MiB` (`579.2 MB` Jukebox support), updated Auto-Sort so `audio` and downstream UI/character overrides load after `Fresh-Bloom Remastered`, refined curated UI/log copy, and updated repository documentation.
 
 ## [1.0.2] - 2026-12-09
 

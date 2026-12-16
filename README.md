@@ -27,7 +27,7 @@ Built with **Tauri v2 (Rust)**, **Svelte 5**, **Tailwind CSS v4**, and a headles
       <img src="assets/screenshots/play-cypress-server.png" alt="LawnLauncher Cypress Managed Dedicated Server view" />
     </td>
     <td width="50%">
-      <strong>Mods Library (13 Curated Core Pack Mods)</strong><br />
+      <strong>Mods Library (87 Curated Mods)</strong><br />
       <img src="assets/screenshots/mods-library.png" alt="LawnLauncher Mods Library view" />
     </td>
   </tr>
@@ -73,7 +73,7 @@ Both presets support one-click **Reset Defaults**, **Auto-Sort**, and **Sync Mod
 
 - **Mutually Incompatible Gameplay Overhauls (Default OFF / `manual`)**: `GW2 Abilities in GW1`, `PvZ GW1 - Graveyard Ops`, `OPS Kaizo`, `Acorn and Oak in GW1`, `Cheetos Hat Unlock`, and `GW1 Character Pack (Citron, Imp & Variants)` modify overlapping AI/kit/NetworkRegistry EBX assets with `GW1 PrivatePlay (with AI)` (which can crash `Server::update`). Turn `GW1 PrivatePlay (with AI)` off first before enabling any of them.
 - **UI & Lighting Alternatives (Default OFF / `manual`)**: `UI Remastered` (plus dependent `DualSense Button Icons` and `ProHUD`), `Alpha HUD Replica`, `Sunflower/Peashooter Portrait HUD`, `Larger UI Damage Numbers`, `Performance Lighting`, `PvZ GW1 - Night Maps`, `No Depth Of Field`, map-specific `Cactus Canyon Sunset` / `Driftwood Shores Twilight` / `Wallnut Hills Lighting`, and 8 extra `Nametag Color` themes.
-- **Audio, FOV & Ops Mutators (Default OFF / `manual`)**: `Bigger and Better Jukebox GW1` (`552 MB`), `GW1 Music Expansion` (`262 MB`), `BFN Voice Actors`, `Wider FOV (~95)` vs `Wider FOV (1.6x)`, `Toggle Aim`, `Endless Ops`, `OPS Expanded & Enhanced`, `Gargantuar Invasion`, `Super Waves Almost Always`, `PC Splitscreen Enabler`, and `GW1 Ops Full Regen`.
+- **Audio, FOV & Ops Mutators (Default OFF / `manual`)**: `Bigger and Better Jukebox GW1` (`552 MB`), `GW1 Music Expansion` (`262 MB`), `BFN Voice Actors`, `Wider FOV (Ops & MP, ~95 FOV)` vs `Wider FOV (1.6x Multiplier)` (both conflict with each other and `GW1 PrivatePlay (with AI)`), `Toggle Aim`, `Endless Ops`, `OPS Expanded & Enhanced`, `Gargantuar Invasion`, `Super Waves Almost Always`, `PC Splitscreen Enabler`, and `GW1 Ops Full Regen`.
 
 See [`mods-manifest.json`](mods-manifest.json) for the complete 87-mod catalog, SHA-256 digests, and conflict rules.
 
@@ -159,6 +159,6 @@ npm --workspace=apps/desktop run build
 
 ## License & Attribution
 
-LawnLauncher is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**. See [`LICENSE`](LICENSE) for the full license text and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) for upstream copyright notices covering FrostyToolsuite, GardenGate, Cypress, PvZ GW Map Loader, GW1 CameraTools, and bundled community `.fbmod` authors.
+LawnLauncher is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**. See [`LICENSE`](LICENSE) for the full license text and [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) for upstream copyright notices covering FrostyToolsuite, GardenGate, Cypress, PvZ GW Map Loader, GW1 CameraTools, and curated community `.fbmod` authors.
 
 _LawnLauncher is an independent, fan-made open-source project and is not affiliated with, endorsed by, or sponsored by Electronic Arts Inc. or PopCap Games._

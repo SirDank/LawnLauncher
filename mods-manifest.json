@@ -122,7 +122,12 @@
           "Brief ~1s fast UI animation right after loading is normal."
         ]
       },
-      "verification_status": "verified_staged"
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/1",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
     },
     {
       "id": "gw1-privateplay-ai",
@@ -164,7 +169,12 @@
           "Enter a Garden Ops lobby first before switching modes."
         ]
       },
-      "verification_status": "verified_staged"
+      "verification_status": "verified_staged",
+      "redistribution": {
+        "source": "https://www.nexusmods.com/plantsvszombiesgardenwarfare/mods/19",
+        "permission_status": "pending_permission",
+        "notes": "Curated mod hosted on standing mod-assets release."
+      }
     },
     {
       "id": "global-matchmaking",

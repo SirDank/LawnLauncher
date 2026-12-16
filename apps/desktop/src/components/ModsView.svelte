@@ -46,7 +46,7 @@
       [
         { id: "all", label: "All" },
         { id: "enabled", label: "Enabled" },
-        { id: "core", label: "Core Pack" },
+        { id: "core", label: "Curated" },
         { id: "heavy", label: "External" },
         { id: "local", label: "Local" }
       ] as { id: ModFilterTab; label: string }[]
@@ -235,7 +235,7 @@
           type="button"
           disabled={launcher.syncingMods || launcher.coreFetchBanner.running}
           onclick={() => launcher.syncCoreMods()}
-          title="Check mod-assets for missing or updated Core Pack mods (SHA-256 delta sync)"
+          title="Check mod-assets for missing or outdated curated mods (SHA-256 delta sync)"
           class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
         >
           <RefreshCw size={13} class={launcher.syncingMods ? "animate-spin" : ""} />
@@ -263,7 +263,7 @@
           type="button"
           disabled={!launcher.editingProfile || editingEnabledCount < 2}
           onclick={() => launcher.autoSortMods()}
-          title="Sort load order automatically (QoL → Gameplay → Local → Visuals → Diagnostics)"
+          title="Sort load order automatically (QoL → Gameplay → Local → Visuals / Audio → Utility → Diagnostics)"
           class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
         >
           <ArrowUpDown size={13} />

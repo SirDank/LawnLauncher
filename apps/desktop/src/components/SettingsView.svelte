@@ -272,17 +272,17 @@
         <div class="flex items-center justify-between gap-4 px-5 py-3.5">
           <div class="min-w-0 flex-1">
             <div class="text-[13px] font-medium text-[var(--fg-primary)]">
-              Auto-download &amp; update Core Pack mods on startup
+              Auto-download &amp; update curated mods on startup
             </div>
             <div class="mt-0.5 text-[12px] text-[var(--fg-secondary)]">
               Checks the rolling <code class="mono text-[11px]">mod-assets</code> release against
               <code class="mono text-[11px]">mods-manifest.json</code> and downloads only missing or SHA-256
-              outdated mods.
+              outdated auto-sync mods.
             </div>
           </div>
           <ToggleSwitch
             checked={launcher.config.auto_fetch_core_assets}
-            label="Toggle automatic Core Pack mod sync on startup"
+            label="Toggle automatic curated mod sync on startup"
             ontoggle={() =>
               launcher.config &&
               launcher.updateConfig({

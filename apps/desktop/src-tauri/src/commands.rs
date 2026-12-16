@@ -222,6 +222,7 @@ pub fn toggle_profile_mod(
     mod_id: String,
     enabled: bool,
 ) -> Result<ModProfile, String> {
+    validate_profile_id(&profile_id).map_err(map_err)?;
     let store = state.store.lock().map_err(map_err)?;
     if enabled {
         let all_mods = store.list_mods().map_err(map_err)?;
@@ -250,6 +251,7 @@ pub fn auto_sort_profile_mods(
     state: State<'_, SharedAppState>,
     profile_id: String,
 ) -> Result<ModProfile, String> {
+    validate_profile_id(&profile_id).map_err(map_err)?;
     let store = state.store.lock().map_err(map_err)?;
     store.auto_sort_profile_mods(&profile_id).map_err(map_err)?;
     store.get_profile(&profile_id).map_err(map_err)
@@ -261,6 +263,7 @@ pub fn reorder_profile_mods(
     profile_id: String,
     ordered_mod_ids: Vec<String>,
 ) -> Result<ModProfile, String> {
+    validate_profile_id(&profile_id).map_err(map_err)?;
     let store = state.store.lock().map_err(map_err)?;
     store
         .set_profile_load_order(&profile_id, &ordered_mod_ids)
@@ -458,12 +461,14 @@ async fn resolve_and_sync_enabled_mods(
     profile_id: &str,
 ) -> Result<(Vec<(PathBuf, String)>, Vec<String>), String> {
     validate_profile_id(profile_id).map_err(map_err)?;
-    let (auto_sync_items, missing_manual_names) = {
+    let (auto_sync_items, missing_manual_names, warm_paths, warm_ids) = {
         let store = state.store.lock().map_err(map_err)?;
         let profile = store.get_profile(profile_id).map_err(map_err)?;
         let all_mods = store.list_mods().map_err(map_err)?;
         let mut auto_sync_items = Vec::new();
         let mut manual_names = Vec::new();
+        let mut warm_paths = Vec::new();
+        let mut warm_ids = Vec::new();
         for entry in profile.mods.iter().filter(|e| e.enabled) {
             if let Some(m) = all_mods.iter().find(|x| x.id == entry.mod_id) {
                 let full_path = state.paths.root.join(&m.source_relpath);
@@ -475,10 +480,13 @@ async fn resolve_and_sync_enabled_mods(
                     auto_sync_items.push((m.id.clone(), missing));
                 } else if missing {
                     manual_names.push(format!("{} ({})", m.name, m.source_relpath));
+                } else {
+                    warm_paths.push((full_path, m.sha256.clone()));
+                    warm_ids.push(m.id.clone());
                 }
             }
         }
-        (auto_sync_items, manual_names)
+        (auto_sync_items, manual_names, warm_paths, warm_ids)
     };
 
     if !missing_manual_names.is_empty() {
@@ -488,44 +496,45 @@ async fn resolve_and_sync_enabled_mods(
         ));
     }
 
-    if !auto_sync_items.is_empty() {
-        let manifest = ModsManifest::load(&state.paths.manifest_path).map_err(map_err)?;
-        for (id, was_missing) in auto_sync_items {
-            let Some(m) = manifest.mods.iter().find(|x| x.id == id) else {
-                return Err(format!(
-                    "Enabled mod '{id}' is missing from mods-manifest.json."
-                ));
-            };
-            let action_label = if was_missing {
-                "Downloading missing Core Pack mod"
-            } else {
-                "Updating outdated Core Pack mod"
-            };
-            let _ = app.emit(
-                "frosty://progress",
-                &FrostyProgressEvent {
-                    event: "progress".into(),
-                    stage: "prepare".into(),
-                    percent: 5,
-                    message: format!("{action_label}: {}...", m.name),
-                    ok: None,
-                    error: None,
-                    worker_version: None,
-                    frosty_assemblies_present: None,
-                },
-            );
-            sync_manifest_mod_entry(app, state, &manifest, m).await?;
-        }
+    if auto_sync_items.is_empty() {
+        return Ok((warm_paths, warm_ids));
+    }
 
-        let store = state.store.lock().map_err(map_err)?;
-        manifest
-            .sync_to_store(&state.paths, &store)
-            .map_err(map_err)?;
-        let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
-        let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+    let manifest = ModsManifest::load(&state.paths.manifest_path).map_err(map_err)?;
+    for (id, was_missing) in auto_sync_items {
+        let Some(m) = manifest.mods.iter().find(|x| x.id == id) else {
+            return Err(format!(
+                "Enabled mod '{id}' is missing from mods-manifest.json."
+            ));
+        };
+        let action_label = if was_missing {
+            "Downloading missing curated mod"
+        } else {
+            "Updating outdated curated mod"
+        };
+        let _ = app.emit(
+            "frosty://progress",
+            &FrostyProgressEvent {
+                event: "progress".into(),
+                stage: "prepare".into(),
+                percent: 5,
+                message: format!("{action_label}: {}...", m.name),
+                ok: None,
+                error: None,
+                worker_version: None,
+                frosty_assemblies_present: None,
+            },
+        );
+        sync_manifest_mod_entry(app, state, &manifest, m).await?;
     }
 
     let store = state.store.lock().map_err(map_err)?;
+    manifest
+        .sync_to_store(&state.paths, &store)
+        .map_err(map_err)?;
+    let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
+    let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+
     let profile = store.get_profile(profile_id).map_err(map_err)?;
     let all_mods = store.list_mods().map_err(map_err)?;
     let mut paths_vec = Vec::new();

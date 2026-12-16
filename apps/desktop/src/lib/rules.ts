@@ -201,6 +201,47 @@ export function isExternalHeavyMod(mod: ModRecord): boolean {
   );
 }
 
+export type ModToggleAction =
+  | "disable"
+  | "needs_external"
+  | "needs_bundled"
+  | "needs_manual_download"
+  | "needs_mutator_confirm"
+  | "download_then_enable"
+  | "enable";
+
+/**
+ * Determines the exact next action when toggling a mod in a profile.
+ * Checks missing external/bundled/manual installation gates BEFORE opening
+ * the opt-in mutator dialog so uninstalled manual mutators prompt Download first.
+ */
+export function resolveModToggleAction(
+  mod: Pick<ModRecord, "installed" | "download_policy" | "opt_in_mutator">,
+  enabled: boolean,
+  confirmedMutator = false
+): ModToggleAction {
+  if (!enabled) return "disable";
+
+  if (!mod.installed) {
+    if (mod.download_policy === "external_nexus") return "needs_external";
+    if (mod.download_policy === "bundled") return "needs_bundled";
+    if (mod.download_policy === "manual") return "needs_manual_download";
+  }
+
+  if (mod.opt_in_mutator && !confirmedMutator) {
+    return "needs_mutator_confirm";
+  }
+
+  if (
+    !mod.installed &&
+    (mod.download_policy === "auto_on_setup" || mod.download_policy === "on_enable")
+  ) {
+    return "download_then_enable";
+  }
+
+  return "enable";
+}
+
 export function getExternalSourceLabel(url: string | null | undefined): string {
   if (!url) return "Download Page";
   const lower = url.toLowerCase();

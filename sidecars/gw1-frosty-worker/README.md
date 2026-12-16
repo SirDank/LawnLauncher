@@ -15,6 +15,7 @@ Headless `FrostyToolsuiteGW1Linux` runtime assemblies are committed under `sidec
 - `lib/FrostyHash.dll`
 - `lib/FrostyControls.dll`
 - `lib/Profiles/PVZ1SDK.dll` (writable community GW1 profile)
+- `lib/Plugins/*.dll` (Frosty manager plugins)
 - `lib/ThirdParty/*.dll` (LZ4, Zstd, LZMA, CryptBase, Newtonsoft.Json, zlibwapi)
 
 Preserve all upstream **GNU GPL v3.0** copyright notices and license texts alongside the output binaries.

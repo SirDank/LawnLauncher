@@ -36,6 +36,7 @@ import {
   getExternalSourceLabel,
   reorderEnabledModIds,
   resolveEffectiveAccent,
+  resolveModToggleAction,
   shouldShowLkgRollbackBanner
 } from "./rules";
 import {
@@ -318,7 +319,7 @@ class LauncherStore {
         } else {
           this.notify(
             "success",
-            "All Core Pack mods are up to date (SHA-256 verified against mod-assets)."
+            "All curated auto-sync mods are up to date (SHA-256 verified against mod-assets)."
           );
         }
         return;
@@ -441,14 +442,8 @@ class LauncherStore {
     const targetProfile = this.editingProfile;
     if (!this.bootstrap || !targetProfile) return;
 
-    // Warn before enabling opt-in cheat/save mutators
-    if (enabled && mod.opt_in_mutator && !confirmedMutator) {
-      this.pendingMutatorConfirm = mod;
-      return;
-    }
-
-    // External mods are downloaded by the user from Nexus Mods / GameBanana
-    if (enabled && !mod.installed && mod.download_policy === "external_nexus") {
+    const action = resolveModToggleAction(mod, enabled, confirmedMutator);
+    if (action === "needs_external") {
       const source = getExternalSourceLabel(mod.external_url);
       this.notify(
         "info",
@@ -457,7 +452,7 @@ class LauncherStore {
       return;
     }
 
-    if (enabled && !mod.installed && mod.download_policy === "bundled") {
+    if (action === "needs_bundled") {
       const source = getExternalSourceLabel(mod.external_url);
       this.notify(
         "warning",
@@ -466,17 +461,17 @@ class LauncherStore {
       return;
     }
 
-    if (enabled && !mod.installed && mod.download_policy === "manual") {
+    if (action === "needs_manual_download") {
       this.notify("info", `${mod.name} must be downloaded manually first. Click Download.`);
       return;
     }
 
-    // Download missing auto_on_setup or on_enable mod directly from rolling mod-assets release
-    if (
-      enabled &&
-      !mod.installed &&
-      (mod.download_policy === "auto_on_setup" || mod.download_policy === "on_enable")
-    ) {
+    if (action === "needs_mutator_confirm") {
+      this.pendingMutatorConfirm = mod;
+      return;
+    }
+
+    if (action === "download_then_enable") {
       const ok = await this.downloadOrUpdateMod(mod);
       if (!ok) return;
     }
@@ -1010,7 +1005,7 @@ class LauncherStore {
     this.coreFetchBanner = { ...this.coreFetchBanner, running: false, visible: false };
     this.notify(
       "success",
-      `Synced ${done} Core Pack mod${done === 1 ? "" : "s"} from mod-assets (SHA-256 verified).`
+      `Synced ${done} curated mod${done === 1 ? "" : "s"} from mod-assets (SHA-256 verified).`
     );
   }
 

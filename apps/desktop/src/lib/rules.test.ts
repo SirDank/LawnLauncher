@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import manifestData from "../../../../mods-manifest.json" with { type: "json" };
 import { getNextRovingIndex } from "./a11y";
 import { ConfigSaveQueue } from "./configQueue";
 import { mockBackend } from "./mockBackend";
@@ -20,6 +21,7 @@ import {
   resolveAccentForeground,
   resolveConflictNames,
   resolveEffectiveAccent,
+  resolveModToggleAction,
   shouldShowLkgRollbackBanner
 } from "./rules";
 import { formatBytes } from "./types";
@@ -496,6 +498,103 @@ test("ConfigSaveQueue debounces bursts, serializes in-flight saves, flushes imme
     isLatest: true
   });
   queue.dispose();
+});
+
+test("resolveModToggleAction gates uninstalled manual mutators before mutator confirmation", () => {
+  assert.equal(
+    resolveModToggleAction(
+      { installed: false, download_policy: "manual", opt_in_mutator: true },
+      true,
+      false
+    ),
+    "needs_manual_download"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: false, download_policy: "external_nexus", opt_in_mutator: true },
+      true,
+      false
+    ),
+    "needs_external"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: false, download_policy: "bundled", opt_in_mutator: false },
+      true,
+      false
+    ),
+    "needs_bundled"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: true, download_policy: "manual", opt_in_mutator: true },
+      true,
+      false
+    ),
+    "needs_mutator_confirm"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: true, download_policy: "manual", opt_in_mutator: true },
+      true,
+      true
+    ),
+    "enable"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: false, download_policy: "auto_on_setup", opt_in_mutator: true },
+      true,
+      false
+    ),
+    "needs_mutator_confirm"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: false, download_policy: "auto_on_setup", opt_in_mutator: true },
+      true,
+      true
+    ),
+    "download_then_enable"
+  );
+  assert.equal(
+    resolveModToggleAction(
+      { installed: true, download_policy: "manual", opt_in_mutator: true },
+      false,
+      false
+    ),
+    "disable"
+  );
+});
+
+test("mods-manifest.json maintains 87 curated mods, symmetric conflicts, and complete redistribution metadata", () => {
+  assert.equal(manifestData.mods.length, 87);
+  assert.equal(manifestData.tools.length, 5);
+  const byId = new Map(manifestData.mods.map((m) => [m.id, m]));
+  assert.equal(byId.size, manifestData.mods.length);
+
+  for (const mod of manifestData.mods) {
+    assert.match(mod.sha256, /^[0-9a-f]{64}$/i, `${mod.id} sha256`);
+    assert.ok(mod.size_bytes > 0, `${mod.id} size_bytes > 0`);
+    assert.ok(
+      ["auto_on_setup", "manual"].includes(mod.download_policy),
+      `${mod.id} policy ${mod.download_policy}`
+    );
+    assert.ok(mod.redistribution?.source, `${mod.id} missing redistribution.source`);
+    assert.ok(
+      mod.redistribution?.permission_status,
+      `${mod.id} missing redistribution.permission_status`
+    );
+
+    for (const conflictId of mod.guardrails.conflicts_with ?? []) {
+      const other = byId.get(conflictId);
+      assert.ok(other, `${mod.id} references unknown conflict ${conflictId}`);
+      assert.ok(
+        (other.guardrails.conflicts_with ?? []).includes(mod.id),
+        `conflict asymmetry between ${mod.id} and ${conflictId}`
+      );
+    }
+  }
 });
 
 test("mockBackend reports v1.0.3 app version", () => {

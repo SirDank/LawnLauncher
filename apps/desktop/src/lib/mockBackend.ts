@@ -389,7 +389,7 @@ class MockBackend {
       "[2026-12-07T10:01:02Z] INFO  Clean boot — no interrupted data\\session_guard.json sentinel found",
       "[2026-12-07T10:01:03Z] INFO  Discovered PVZ.Main_Win64_Retail.exe via EA / Origin Uninstall Registry",
       "[2026-12-07T10:01:03Z] INFO  Verified x64 VC++ Redistributables (vcruntime140.dll, msvcp140.dll)",
-      "[2026-12-07T10:01:04Z] INFO  Synced 13 Core Pack GW1 mods against mod-assets manifest (100% SHA-256 verified)"
+      "[2026-12-07T10:01:04Z] INFO  Synced 87 curated GW1 mods (32 auto-sync) against mod-assets manifest (100% SHA-256 verified)"
     ],
     "frosty-worker.log": [
       '[2026-12-07T10:01:05Z] {"event":"self_test","stage":"ready","percent":100,"ok":true,"worker_version":"1.0.0-net48"}'
@@ -490,10 +490,10 @@ class MockBackend {
     const defaultIds = new Set(
       profileId === "official-safe" ? OFFICIAL_DEFAULT_MOD_IDS : PRIVATE_DEFAULT_MOD_IDS
     );
-    const installedIds = new Set(this.mods.filter((m) => m.installed).map((m) => m.id));
+    const knownIds = new Set(this.mods.map((m) => m.id));
     const entryMap = new Map(profile.mods.map((m) => [m.mod_id, { ...m, enabled: false }]));
     for (const id of defaultIds) {
-      if (!installedIds.has(id)) continue;
+      if (!knownIds.has(id)) continue;
       entryMap.set(id, { mod_id: id, enabled: true, load_order: entryMap.size });
     }
     profile.mods = autoSortProfileEntries(this.mods, Array.from(entryMap.values()));
@@ -593,7 +593,7 @@ class MockBackend {
     if (!candidate) {
       this.appendLog(
         "lawnlauncher.log",
-        "Scanned Downloads folder — all curated Core Pack mods are already bundled and installed."
+        "Scanned Downloads folder — all curated GW1 mods are already installed."
       );
       return [];
     }
@@ -609,7 +609,7 @@ class MockBackend {
     await delay(180);
     this.appendLog(
       "lawnlauncher.log",
-      "Checked rolling mod-assets manifest — all 13 Core Pack SHA-256 digests are up to date."
+      "Checked rolling mod-assets manifest — all 87 curated SHA-256 digests are up to date."
     );
     return false;
   }
