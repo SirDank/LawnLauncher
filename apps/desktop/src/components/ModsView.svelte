@@ -641,7 +641,7 @@
                     </button>
                   {/if}
 
-                  {#if row.mod.installed}
+                  {#if row.mod.installed || row.mod.local_import}
                     <button
                       type="button"
                       disabled={Boolean(dl)}

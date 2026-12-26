@@ -380,11 +380,18 @@ fn stage_proxy_for_plan(paths: &PortablePaths, game_dir: &Path, plan: &LaunchPla
     Ok(())
 }
 
-/// Copies a bounded tail of `<GameDir>\Gate.log` (up to 2 MiB) into portable `data/logs/gardengate.log`
-/// so GardenGate hook diagnostics survive session cleanup and appear inside Diagnostics.
+/// Copies a bounded tail of `<GameDir>\GardenGate.log` (up to 2 MiB; falling back to legacy
+/// `Gate.log` if present) into portable `data/logs/gardengate.log` so GardenGate hook
+/// diagnostics survive session cleanup and appear inside Diagnostics.
 pub fn capture_gardengate_log(game_dir: &Path, logs_dir: &Path) {
     const MAX_CAPTURE_BYTES: u64 = 2 * 1024 * 1024;
-    let src = game_dir.join("Gate.log");
+    let Some(src) = ["GardenGate.log", "Gate.log"]
+        .into_iter()
+        .map(|name| game_dir.join(name))
+        .find(|p| p.is_file())
+    else {
+        return;
+    };
     let Ok(mut file) = fs::File::open(&src) else {
         return;
     };
@@ -850,7 +857,7 @@ mod tests {
         assert_eq!(fs::read(game_dir.join("dinput8.dll")).unwrap(), b"gg-dll");
         assert!(!game_dir.join(LAUNCH_MANIFEST_FILENAME).exists());
 
-        fs::write(game_dir.join("Gate.log"), b"[GardenGate] init ok\n").unwrap();
+        fs::write(game_dir.join("GardenGate.log"), b"[GardenGate] init ok\n").unwrap();
         capture_gardengate_log(&game_dir, &paths.logs_dir);
         assert_eq!(
             fs::read_to_string(paths.logs_dir.join("gardengate.log")).unwrap(),

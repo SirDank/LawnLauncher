@@ -1152,9 +1152,6 @@ mod tests {
         store.delete_profile(&renamed.id).unwrap();
         assert!(store.get_profile(&renamed.id).is_err());
         assert!(store.get_build_fingerprint(&renamed.id).unwrap().is_none());
-        assert!(store
-            .get_latest_lkg_snapshot(&renamed.id)
-            .unwrap()
-            .is_none());
+        assert!(store.latest_lkg_snapshot(&renamed.id).unwrap().is_none());
     }
 }

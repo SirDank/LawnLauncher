@@ -133,6 +133,7 @@ class LauncherStore {
 
   toast = $state<ToastNotice | null>(null);
   private toastCounter = 0;
+  private lastLaunchRole: ServerRole | null = null;
   private lastRefreshedSessionId: string | null = null;
   private postLaunchRefreshPromise: Promise<void> | null = null;
   private readonly configQueue = new ConfigSaveQueue<AppConfig>({
@@ -920,7 +921,9 @@ class LauncherStore {
     await this.configQueue.flush();
     await this.dismissSessionBanner();
     this.notify("info", "Enabled Direct GardenGate compatibility mode. Relaunching...");
-    await this.requestLaunch(this.bootstrap.config.gardengate.role === "host" ? "host" : null);
+    const retryRole =
+      this.lastLaunchRole ?? (this.bootstrap.config.gardengate.role === "host" ? "host" : null);
+    await this.requestLaunch(retryRole);
   }
 
   async requestLaunch(roleOverride?: ServerRole | null) {
@@ -1008,6 +1011,7 @@ class LauncherStore {
 
   private async executeLaunch(disableModIds: string[], roleOverride: ServerRole | null = null) {
     if (!this.bootstrap || !this.activeProfile) return;
+    this.lastLaunchRole = roleOverride;
     this.launching = true;
     this.frostyProgress = {
       event: "progress",

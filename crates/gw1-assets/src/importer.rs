@@ -54,8 +54,21 @@ pub fn extract_and_inspect_mod_source(
             // Validate and hash .fbmod once BEFORE copying into mods/local so corrupt/non-GW1
             // files never linger and large archives are not SHA-256 hashed twice.
             let meta = inspect_fbmod_file(source_path)?;
-            let file_name = sanitize_filename(source_path)?;
-            let dest = paths.mods_local_dir.join(&file_name);
+            let mut file_name = sanitize_filename(source_path)?;
+            let mut dest = paths.mods_local_dir.join(&file_name);
+            if source_path != dest
+                && dest.is_file()
+                && gw1_core::hash::sha256_file(&dest)
+                    .map(|existing| !existing.eq_ignore_ascii_case(&meta.sha256))
+                    .unwrap_or(true)
+            {
+                let stem = Path::new(&file_name)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("mod");
+                file_name = format!("{stem}_{}.fbmod", &meta.sha256[..8]);
+                dest = paths.mods_local_dir.join(&file_name);
+            }
             if source_path != dest {
                 fs::copy(source_path, &dest)?;
             }
@@ -361,7 +374,7 @@ fn filename_looks_like_curated(candidate_stem: &str, curated: &ModRecord) -> boo
     if cand_key.is_empty() {
         return false;
     }
-    canonical_stem_keys(curated).iter().any(|k| *k == cand_key)
+    canonical_stem_keys(curated).contains(&cand_key)
 }
 
 fn match_curated_mod<'a>(
@@ -935,5 +948,58 @@ mod tests {
         assert_eq!(extracted.len(), 2);
         assert!(dest.join("Same.fbmod").is_file());
         assert!(dest.join("Same_1.fbmod").is_file());
+    }
+
+    #[test]
+    fn importing_updated_local_fbmod_with_same_filename_preserves_existing_file() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("portable"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+
+        let src_dir_a = dir.path().join("v1");
+        let src_dir_b = dir.path().join("v2");
+        fs::create_dir_all(&src_dir_a).unwrap();
+        fs::create_dir_all(&src_dir_b).unwrap();
+
+        let path_a = src_dir_a.join("CustomMod.fbmod");
+        let path_b = src_dir_b.join("CustomMod.fbmod");
+        fs::write(
+            &path_a,
+            build_synthetic_fbmod(
+                5,
+                GW1_GAME_PROFILE,
+                "Custom Mod v1",
+                "Author",
+                "Visuals",
+                "1.0",
+                "First",
+                Some(""),
+                &["a.ebx"],
+            ),
+        )
+        .unwrap();
+        fs::write(
+            &path_b,
+            build_synthetic_fbmod(
+                5,
+                GW1_GAME_PROFILE,
+                "Custom Mod v2",
+                "Author",
+                "Visuals",
+                "2.0",
+                "Second",
+                Some(""),
+                &["b.ebx"],
+            ),
+        )
+        .unwrap();
+
+        let first = import_local_mod(&paths, &store, &path_a).unwrap();
+        let second = import_local_mod(&paths, &store, &path_b).unwrap();
+        assert_ne!(first[0].id, second[0].id);
+        assert_ne!(first[0].source_relpath, second[0].source_relpath);
+        assert!(paths.root.join(&first[0].source_relpath).is_file());
+        assert!(paths.root.join(&second[0].source_relpath).is_file());
     }
 }

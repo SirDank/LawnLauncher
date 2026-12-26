@@ -406,7 +406,7 @@ class MockBackend {
       "[dinput8-proxy] Ready — waiting for next Private/Offline launch_manifest.json (unstaged on Official EA)"
     ],
     "gardengate.log": [
-      "[GardenGate] Ready — Gate.log is copied here automatically after each GardenGate session."
+      "[GardenGate] Ready — GardenGate.log is copied here automatically after each GardenGate session."
     ],
     "cypress-server.log": [
       "[cypress-server] Idle — start Managed Cypress Dedicated Server to capture live stdout/stderr here."
