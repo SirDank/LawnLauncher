@@ -257,10 +257,7 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
 pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) -> String {
     const MAX_TAIL_BYTES: u64 = 64 * 1024;
     let safe_name = match log_name {
-        "lawnlauncher.log"
-        | "frosty-worker.log"
-        | "dinput8-proxy.log"
-        | "gardengate.log"
+        "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log" | "gardengate.log"
         | "cypress-server.log" => log_name,
         _ => "lawnlauncher.log",
     };

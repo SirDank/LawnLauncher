@@ -560,7 +560,8 @@ impl StateStore {
                 "DELETE FROM lkg_snapshots WHERE profile_id = ?1",
                 params![profile_id],
             )?;
-            let affected = conn.execute("DELETE FROM profiles WHERE id = ?1", params![profile_id])?;
+            let affected =
+                conn.execute("DELETE FROM profiles WHERE id = ?1", params![profile_id])?;
             if affected == 0 {
                 return Err(CoreError::NotFound(format!("profile '{profile_id}'")));
             }
@@ -1068,7 +1069,10 @@ mod tests {
             .set_build_fingerprint(PRIVATE_PROFILE_ID, "fp-1")
             .unwrap();
 
-        let (updated, deleted) = store.uninstall_or_delete_mod("fresh-bloom").unwrap().unwrap();
+        let (updated, deleted) = store
+            .uninstall_or_delete_mod("fresh-bloom")
+            .unwrap()
+            .unwrap();
         assert!(!deleted);
         assert!(!updated.installed);
         assert!(!updated.update_available);
@@ -1117,10 +1121,14 @@ mod tests {
             .set_profile_mod_enabled(PRIVATE_PROFILE_ID, "mod-a", true)
             .unwrap();
 
-        assert!(store.rename_profile(OFFICIAL_PROFILE_ID, "Renamed", None).is_err());
+        assert!(store
+            .rename_profile(OFFICIAL_PROFILE_ID, "Renamed", None)
+            .is_err());
         assert!(store.delete_profile(PRIVATE_PROFILE_ID).is_err());
 
-        let created = store.create_profile("Night Ops", "Custom night preset").unwrap();
+        let created = store
+            .create_profile("Night Ops", "Custom night preset")
+            .unwrap();
         assert!(created.id.starts_with("custom-night-ops-"));
         assert_eq!(created.name, "Night Ops");
 
@@ -1135,18 +1143,18 @@ mod tests {
         assert_eq!(renamed.name, "Co-op Night");
         assert_eq!(renamed.description, "Updated");
 
-        store.set_build_fingerprint(&renamed.id, "fp-custom").unwrap();
         store
-            .record_lkg_snapshot(
-                &renamed.id,
-                LaunchMode::Gardengate,
-                90,
-                &["mod-a".into()],
-            )
+            .set_build_fingerprint(&renamed.id, "fp-custom")
+            .unwrap();
+        store
+            .record_lkg_snapshot(&renamed.id, LaunchMode::Gardengate, 90, &["mod-a".into()])
             .unwrap();
         store.delete_profile(&renamed.id).unwrap();
         assert!(store.get_profile(&renamed.id).is_err());
         assert!(store.get_build_fingerprint(&renamed.id).unwrap().is_none());
-        assert!(store.get_latest_lkg_snapshot(&renamed.id).unwrap().is_none());
+        assert!(store
+            .get_latest_lkg_snapshot(&renamed.id)
+            .unwrap()
+            .is_none());
     }
 }

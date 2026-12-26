@@ -337,12 +337,8 @@ fn remove_mod_file_safely(paths: &PortablePaths, source_relpath: &str) -> Result
     let Ok(meta) = std::fs::symlink_metadata(&candidate) else {
         return Ok(());
     };
-    let resolved = std::fs::canonicalize(&candidate).map_err(|e| {
-        format!(
-            "Unable to resolve mod path '{}': {e}",
-            candidate.display()
-        )
-    })?;
+    let resolved = std::fs::canonicalize(&candidate)
+        .map_err(|e| format!("Unable to resolve mod path '{}': {e}", candidate.display()))?;
     if meta.file_type().is_symlink() || !allowed_roots.iter().any(|r| resolved.starts_with(r)) {
         return Err(format!(
             "Refused to remove mod file outside portable mods folders: '{source_relpath}'."
@@ -351,7 +347,9 @@ fn remove_mod_file_safely(paths: &PortablePaths, source_relpath: &str) -> Result
     match std::fs::remove_file(&resolved) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(err) => Err(format!("Failed to delete mod file '{source_relpath}': {err}")),
+        Err(err) => Err(format!(
+            "Failed to delete mod file '{source_relpath}': {err}"
+        )),
     }
 }
 
@@ -361,14 +359,17 @@ pub fn uninstall_mod(
     mod_id: String,
 ) -> Result<UninstallModResult, String> {
     if state.launch_in_progress.load(Ordering::SeqCst) {
-        return Err("Cannot uninstall a mod while a GW1 launch or server startup is in progress.".into());
+        return Err(
+            "Cannot uninstall a mod while a GW1 launch or server startup is in progress.".into(),
+        );
     }
     let store = state.store.lock().map_err(map_err)?;
     let Some(existing) = store.get_mod(&mod_id).map_err(map_err)? else {
         return Err(format!("Mod '{mod_id}' was not found in the library."));
     };
     remove_mod_file_safely(&state.paths, &existing.source_relpath)?;
-    let Some((mod_record, deleted_row)) = store.uninstall_or_delete_mod(&mod_id).map_err(map_err)?
+    let Some((mod_record, deleted_row)) =
+        store.uninstall_or_delete_mod(&mod_id).map_err(map_err)?
     else {
         return Err(format!("Mod '{mod_id}' was not found in the library."));
     };

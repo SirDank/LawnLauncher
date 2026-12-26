@@ -2,8 +2,8 @@
 // Copyright (C) 2026 SirDank and LawnLauncher contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::{AssetsError, Result};
 use crate::manifest::LEGACY_CORE_MOD_RENAMES;
+use crate::{AssetsError, Result};
 use gw1_core::db::StateStore;
 use gw1_core::models::{ModGuardrails, ModRecord};
 use gw1_core::paths::PortablePaths;
@@ -361,9 +361,7 @@ fn filename_looks_like_curated(candidate_stem: &str, curated: &ModRecord) -> boo
     if cand_key.is_empty() {
         return false;
     }
-    canonical_stem_keys(curated)
-        .iter()
-        .any(|k| *k == cand_key)
+    canonical_stem_keys(curated).iter().any(|k| *k == cand_key)
 }
 
 fn match_curated_mod<'a>(

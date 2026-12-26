@@ -145,11 +145,9 @@ impl AppConfig {
             LaunchMode::Gardengate,
             LaunchMode::Cypress,
         ] {
-            let valid = self
-                .mode_profiles
-                .map
-                .get(&mode)
-                .is_some_and(|pid| !pid.is_empty() && crate::paths::validate_profile_id(pid).is_ok());
+            let valid = self.mode_profiles.map.get(&mode).is_some_and(|pid| {
+                !pid.is_empty() && crate::paths::validate_profile_id(pid).is_ok()
+            });
             if !valid {
                 self.mode_profiles
                     .map
