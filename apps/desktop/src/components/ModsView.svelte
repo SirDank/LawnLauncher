@@ -5,12 +5,16 @@
     ArrowUp,
     ArrowUpDown,
     CheckCircle2,
+    Copy,
     Download,
     ExternalLink,
     FolderSearch,
+    Pencil,
+    Plus,
     RefreshCw,
     RotateCcw,
     Search,
+    Trash2,
     Upload,
     X
   } from "@lucide/svelte";
@@ -21,6 +25,7 @@
     filterAndSortMods,
     formatCategoryLabel,
     getExternalSourceLabel,
+    isBuiltinProfileId,
     isExternalHeavyMod,
     resolveConflictNames,
     type ModFilterTab
@@ -64,6 +69,13 @@
   );
 
   const hasActiveFilter = $derived(filterTab !== "all" || searchQuery.trim().length > 0);
+  const effectiveEditingProfileId = $derived(
+    launcher.editingProfile?.id ?? launcher.activeProfileId
+  );
+  const editingIsBuiltin = $derived(
+    launcher.editingProfile ? isBuiltinProfileId(launcher.editingProfile.id) : true
+  );
+  const usePresetSelect = $derived((launcher.bootstrap?.profiles.length ?? 0) > 3);
 
   $effect(() => {
     let disposed = false;
@@ -198,35 +210,96 @@
 
     <!-- Top Command Row: Preset Switcher + Actions -->
     <div class="flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
+      <div class="flex flex-wrap items-center gap-2">
         <span class="text-[12px] font-medium text-[var(--fg-secondary)]">Preset</span>
-        <div
-          role="radiogroup"
-          aria-label="Editing launch preset"
-          class="inline-flex rounded-[8px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-1"
-        >
-          {#each launcher.bootstrap.profiles as profile, idx (profile.id)}
-            {@const selected = launcher.editingProfileId === profile.id}
-            {@const count = profile.mods.filter((m) => m.enabled).length}
+        {#if usePresetSelect}
+          <select
+            aria-label="Editing launch preset"
+            value={effectiveEditingProfileId}
+            onchange={(e) => launcher.selectEditingProfile(e.currentTarget.value)}
+            class="fluent-select min-w-[160px] px-2.5 py-1.5 text-[12px] font-medium"
+          >
+            {#each launcher.bootstrap.profiles as profile (profile.id)}
+              <option value={profile.id}>
+                {profile.name} ({profile.mods.filter((m) => m.enabled).length})
+              </option>
+            {/each}
+          </select>
+        {:else}
+          <div
+            role="radiogroup"
+            aria-label="Editing launch preset"
+            class="inline-flex rounded-[8px] border border-[var(--border-control)] bg-[var(--bg-panel)] p-1"
+          >
+            {#each launcher.bootstrap.profiles as profile, idx (profile.id)}
+              {@const selected = effectiveEditingProfileId === profile.id}
+              {@const count = profile.mods.filter((m) => m.enabled).length}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                tabindex={selected ? 0 : -1}
+                onclick={() => launcher.selectEditingProfile(profile.id)}
+                onkeydown={(e) =>
+                  launcher.bootstrap &&
+                  handleRovingKeydown(e, idx, launcher.bootstrap.profiles, (next) =>
+                    launcher.selectEditingProfile(next.id)
+                  )}
+                class="inline-flex items-center gap-2 whitespace-nowrap rounded-[6px] px-3 py-1.5 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 {selected
+                  ? 'bg-[var(--bg-card)] font-semibold text-[var(--fg-primary)] shadow-[var(--shadow-control)]'
+                  : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
+              >
+                <span>{profile.name}</span>
+                <span class="tabular text-[11px] text-[var(--fg-tertiary)]">{count}</span>
+              </button>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="flex items-center gap-1">
+          <button
+            type="button"
+            onclick={() => launcher.openCreatePreset()}
+            title="New custom preset"
+            aria-label="New custom preset"
+            class="fluent-btn p-1.5"
+          >
+            <Plus size={13} />
+          </button>
+          {#if launcher.editingProfile}
             <button
               type="button"
-              role="radio"
-              aria-checked={selected}
-              tabindex={selected ? 0 : -1}
-              onclick={() => launcher.selectEditingProfile(profile.id)}
-              onkeydown={(e) =>
-                launcher.bootstrap &&
-                handleRovingKeydown(e, idx, launcher.bootstrap.profiles, (next) =>
-                  launcher.selectEditingProfile(next.id)
-                )}
-              class="inline-flex items-center gap-2 whitespace-nowrap rounded-[6px] px-3 py-1.5 text-[12px] font-medium transition-[background-color,color,box-shadow] duration-150 {selected
-                ? 'bg-[var(--bg-card)] font-semibold text-[var(--fg-primary)] shadow-[var(--shadow-control)]'
-                : 'text-[var(--fg-secondary)] hover:text-[var(--fg-primary)]'}"
+              onclick={() =>
+                launcher.editingProfile && launcher.openDuplicatePreset(launcher.editingProfile)}
+              title="Duplicate current preset"
+              aria-label="Duplicate {launcher.editingProfile.name}"
+              class="fluent-btn p-1.5"
             >
-              <span>{profile.name}</span>
-              <span class="tabular text-[11px] text-[var(--fg-tertiary)]">{count}</span>
+              <Copy size={13} />
             </button>
-          {/each}
+            {#if !editingIsBuiltin}
+              <button
+                type="button"
+                onclick={() =>
+                  launcher.editingProfile && launcher.openRenamePreset(launcher.editingProfile)}
+                title="Rename custom preset"
+                aria-label="Rename {launcher.editingProfile.name}"
+                class="fluent-btn p-1.5"
+              >
+                <Pencil size={13} />
+              </button>
+              <button
+                type="button"
+                onclick={() =>
+                  launcher.editingProfile && launcher.openDeletePreset(launcher.editingProfile)}
+                title="Delete custom preset"
+                aria-label="Delete {launcher.editingProfile.name}"
+                class="fluent-btn p-1.5 hover:text-[var(--status-critical)]"
+              >
+                <Trash2 size={13} />
+              </button>
+            {/if}
+          {/if}
         </div>
       </div>
 
@@ -248,16 +321,18 @@
           {/if}
         </button>
 
-        <button
-          type="button"
-          disabled={!launcher.editingProfile || launcher.resettingDefaults}
-          onclick={() => launcher.resetEditingProfileToDefaults()}
-          title="Restore default mod selection and load order for this preset"
-          class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
-        >
-          <RotateCcw size={13} />
-          {launcher.resettingDefaults ? "Resetting…" : "Reset Defaults"}
-        </button>
+        {#if editingIsBuiltin}
+          <button
+            type="button"
+            disabled={!launcher.editingProfile || launcher.resettingDefaults}
+            onclick={() => launcher.resetEditingProfileToDefaults()}
+            title="Restore default mod selection and load order for this preset"
+            class="fluent-btn px-3 py-1.5 text-[12px] font-medium"
+          >
+            <RotateCcw size={13} />
+            {launcher.resettingDefaults ? "Resetting…" : "Reset Defaults"}
+          </button>
+        {/if}
 
         <button
           type="button"
@@ -563,6 +638,23 @@
                       class="fluent-btn p-1.5"
                     >
                       <ArrowDown size={13} />
+                    </button>
+                  {/if}
+
+                  {#if row.mod.installed}
+                    <button
+                      type="button"
+                      disabled={Boolean(dl)}
+                      onclick={() => launcher.requestUninstallMod(row.mod)}
+                      title={row.mod.local_import
+                        ? "Delete local mod file and remove entry"
+                        : "Uninstall mod file (keeps catalog card)"}
+                      aria-label={row.mod.local_import
+                        ? `Remove ${row.mod.name}`
+                        : `Uninstall ${row.mod.name}`}
+                      class="rounded-[6px] p-1.5 text-[var(--fg-tertiary)] transition-colors hover:bg-[var(--hover-subtle)] hover:text-[var(--status-critical)] disabled:opacity-40"
+                    >
+                      <Trash2 size={13} />
                     </button>
                   {/if}
                 </div>

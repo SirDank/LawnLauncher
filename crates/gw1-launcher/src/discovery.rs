@@ -19,14 +19,14 @@ pub fn validate_gw1_dir(dir: &Path) -> bool {
     dir.join(GW1_EXE_NAME).is_file()
 }
 
-/// Checks for x64 Visual C++ Redistributable runtime DLLs (`vcruntime140.dll`, `msvcp140.dll`)
+/// Checks for x64 Visual C++ Redistributable runtime DLLs (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`)
 /// to prevent silent 0xC0000005 crashes in GardenGate / Cypress server DLLs.
 pub fn check_vcpp_x64_redist() -> (bool, Vec<String>) {
     #[cfg(windows)]
     {
         let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
         let sys32 = PathBuf::from(sys_root).join("System32");
-        let required = ["vcruntime140.dll", "msvcp140.dll"];
+        let required = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
         let mut missing = Vec::new();
         for dll in required {
             if !sys32.join(dll).is_file() {

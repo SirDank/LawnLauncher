@@ -22,7 +22,8 @@ import type {
   ModRecord,
   OsThemePayload,
   PanicResetReport,
-  ServerRole
+  ServerRole,
+  UninstallModResult
 } from "./types";
 
 export function isTauriRuntime(): boolean {
@@ -43,11 +44,63 @@ export async function saveAppConfig(newConfig: AppConfig): Promise<AppConfig> {
   return mockBackend.saveConfig(newConfig);
 }
 
-export async function setModeAndProfile(mode: LaunchMode): Promise<AppConfig> {
+export async function setModeAndProfile(
+  mode: LaunchMode,
+  profileId?: string | null
+): Promise<AppConfig> {
   if (isTauriRuntime()) {
-    return invoke<AppConfig>("set_mode_and_profile", { mode });
+    return invoke<AppConfig>("set_mode_and_profile", {
+      mode,
+      profileId: profileId ?? null
+    });
   }
-  return mockBackend.setModeAndProfile(mode);
+  return mockBackend.setModeAndProfile(mode, profileId ?? null);
+}
+
+export async function createProfile(name: string, description = ""): Promise<ModProfile> {
+  if (isTauriRuntime()) {
+    return invoke<ModProfile>("create_profile", { name, description });
+  }
+  return mockBackend.createProfile(name, description);
+}
+
+export async function duplicateProfile(
+  sourceProfileId: string,
+  newName: string
+): Promise<ModProfile> {
+  if (isTauriRuntime()) {
+    return invoke<ModProfile>("duplicate_profile", { sourceProfileId, newName });
+  }
+  return mockBackend.duplicateProfile(sourceProfileId, newName);
+}
+
+export async function renameProfile(
+  profileId: string,
+  newName: string,
+  description?: string | null
+): Promise<ModProfile> {
+  if (isTauriRuntime()) {
+    return invoke<ModProfile>("rename_profile", {
+      profileId,
+      newName,
+      description: description ?? null
+    });
+  }
+  return mockBackend.renameProfile(profileId, newName, description ?? null);
+}
+
+export async function deleteProfile(profileId: string): Promise<AppConfig> {
+  if (isTauriRuntime()) {
+    return invoke<AppConfig>("delete_profile", { profileId });
+  }
+  return mockBackend.deleteProfile(profileId);
+}
+
+export async function uninstallMod(modId: string): Promise<UninstallModResult> {
+  if (isTauriRuntime()) {
+    return invoke<UninstallModResult>("uninstall_mod", { modId });
+  }
+  return mockBackend.uninstallMod(modId);
 }
 
 export async function toggleProfileMod(
@@ -237,6 +290,7 @@ export async function exportDiagnosticsArchive(): Promise<string | null> {
         lawnlauncher: mockBackend.getLogTail("lawnlauncher.log"),
         frosty_worker: mockBackend.getLogTail("frosty-worker.log"),
         dinput8_proxy: mockBackend.getLogTail("dinput8-proxy.log"),
+        gardengate: mockBackend.getLogTail("gardengate.log"),
         cypress_server: mockBackend.getLogTail("cypress-server.log")
       }
     },

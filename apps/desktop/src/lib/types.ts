@@ -13,7 +13,11 @@ export type GuardrailSeverity = "info" | "warning" | "critical";
 export type CheckStatus = "ok" | "warning" | "error";
 
 export type LogFileName =
-  "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log" | "cypress-server.log";
+  | "lawnlauncher.log"
+  | "frosty-worker.log"
+  | "dinput8-proxy.log"
+  | "gardengate.log"
+  | "cypress-server.log";
 
 export interface ModGuardrails {
   warn_in_modes: LaunchMode[];
@@ -43,6 +47,11 @@ export interface ModRecord {
   external_url?: string | null;
   guardrails: ModGuardrails;
   touched_assets: string[];
+}
+
+export interface UninstallModResult {
+  mod: ModRecord;
+  deleted_row: boolean;
 }
 
 export interface ToolStatusRecord {
@@ -92,6 +101,7 @@ export interface PrivateServerSettings {
   server_layer_inclusion: string;
   server_console: boolean;
   max_players: number;
+  direct_proxy_mode?: boolean;
 }
 
 export interface ManagedServerStatus {

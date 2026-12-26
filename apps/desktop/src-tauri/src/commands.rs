@@ -21,8 +21,8 @@ use gw1_core::config::AppConfig;
 use gw1_core::db::StateStore;
 use gw1_core::guardrails::evaluate_guardrails;
 use gw1_core::models::{
-    GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ModeProfileBindings,
-    ServerRole, ToolStatusRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID,
+    GuardrailFinding, LaunchMode, LkgSnapshot, ModProfile, ModRecord, ServerRole, ToolStatusRecord,
+    PRIVATE_PROFILE_ID,
 };
 use gw1_core::paths::{validate_profile_id, PortablePaths};
 use gw1_frosty_bridge::{compile_profile_moddata, FrostyProgressEvent};
@@ -101,6 +101,13 @@ pub struct BootstrapPayload {
     pub last_launch_error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UninstallModResult {
+    #[serde(rename = "mod")]
+    pub mod_record: ModRecord,
+    pub deleted_row: bool,
+}
+
 fn poll_cypress_server_status(
     slot: &mut Option<ManagedCypressProcess>,
     configured_port: u16,
@@ -148,7 +155,12 @@ pub fn get_bootstrap_state(state: State<'_, SharedAppState>) -> Result<Bootstrap
     let store = state.store.lock().map_err(map_err)?;
     let mods = store.list_mods().map_err(map_err)?;
     let profiles = store.list_profiles().map_err(map_err)?;
-    let active_profile = config.profile_for_mode(config.active_mode);
+    let configured_profile = config.profile_for_mode(config.active_mode);
+    let active_profile = if profiles.iter().any(|p| p.id == configured_profile) {
+        configured_profile
+    } else {
+        config.active_mode.locked_profile_id().to_string()
+    };
     let latest_lkg = store
         .latest_lkg_snapshot(&active_profile)
         .map_err(map_err)?;
@@ -207,12 +219,163 @@ pub fn save_app_config(
 pub fn set_mode_and_profile(
     state: State<'_, SharedAppState>,
     mode: LaunchMode,
+    profile_id: Option<String>,
 ) -> Result<AppConfig, String> {
+    let validated_profile = if let Some(pid) = profile_id {
+        validate_profile_id(&pid).map_err(map_err)?;
+        let store = state.store.lock().map_err(map_err)?;
+        store.get_profile(&pid).map_err(map_err)?;
+        Some(pid)
+    } else {
+        None
+    };
+
     let mut cfg = state.config.lock().map_err(map_err)?;
     cfg.active_mode = mode;
-    cfg.mode_profiles = ModeProfileBindings::default();
+    if let Some(pid) = validated_profile {
+        cfg.mode_profiles.map.insert(mode, pid);
+    }
     cfg.save_atomic(&state.paths.config_path).map_err(map_err)?;
     Ok(cfg.clone())
+}
+
+#[tauri::command]
+pub fn create_profile(
+    state: State<'_, SharedAppState>,
+    name: String,
+    description: Option<String>,
+) -> Result<ModProfile, String> {
+    let store = state.store.lock().map_err(map_err)?;
+    store
+        .create_profile(&name, description.as_deref().unwrap_or(""))
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub fn duplicate_profile(
+    state: State<'_, SharedAppState>,
+    source_profile_id: String,
+    new_name: String,
+) -> Result<ModProfile, String> {
+    let store = state.store.lock().map_err(map_err)?;
+    store
+        .duplicate_profile(&source_profile_id, &new_name)
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub fn rename_profile(
+    state: State<'_, SharedAppState>,
+    profile_id: String,
+    new_name: String,
+    description: Option<String>,
+) -> Result<ModProfile, String> {
+    let store = state.store.lock().map_err(map_err)?;
+    store
+        .rename_profile(&profile_id, &new_name, description.as_deref())
+        .map_err(map_err)
+}
+
+#[tauri::command]
+pub fn delete_profile(
+    state: State<'_, SharedAppState>,
+    profile_id: String,
+) -> Result<AppConfig, String> {
+    {
+        let store = state.store.lock().map_err(map_err)?;
+        store.delete_profile(&profile_id).map_err(map_err)?;
+    }
+
+    let mut cfg = state.config.lock().map_err(map_err)?;
+    for mode in [
+        LaunchMode::OfficialEa,
+        LaunchMode::OfflineAi,
+        LaunchMode::Gardengate,
+        LaunchMode::Cypress,
+    ] {
+        if cfg
+            .mode_profiles
+            .map
+            .get(&mode)
+            .is_some_and(|bound| bound == &profile_id)
+        {
+            cfg.mode_profiles
+                .map
+                .insert(mode, mode.locked_profile_id().to_string());
+        }
+    }
+    cfg.save_atomic(&state.paths.config_path).map_err(map_err)?;
+    Ok(cfg.clone())
+}
+
+fn is_safe_mod_relpath(rel: &str) -> bool {
+    let p = std::path::Path::new(rel);
+    !rel.is_empty()
+        && p.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        && p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("fbmod"))
+}
+
+fn remove_mod_file_safely(paths: &PortablePaths, source_relpath: &str) -> Result<(), String> {
+    if !is_safe_mod_relpath(source_relpath) {
+        return Err(format!(
+            "Refused to remove unsafe mod path '{source_relpath}'."
+        ));
+    }
+    let allowed_roots: Vec<PathBuf> = [
+        &paths.mods_core_dir,
+        &paths.mods_heavy_dir,
+        &paths.mods_local_dir,
+    ]
+    .into_iter()
+    .filter_map(|dir| std::fs::canonicalize(dir).ok())
+    .collect();
+
+    let candidate = paths.root.join(source_relpath);
+    let Ok(meta) = std::fs::symlink_metadata(&candidate) else {
+        return Ok(());
+    };
+    let resolved = std::fs::canonicalize(&candidate).map_err(|e| {
+        format!(
+            "Unable to resolve mod path '{}': {e}",
+            candidate.display()
+        )
+    })?;
+    if meta.file_type().is_symlink() || !allowed_roots.iter().any(|r| resolved.starts_with(r)) {
+        return Err(format!(
+            "Refused to remove mod file outside portable mods folders: '{source_relpath}'."
+        ));
+    }
+    match std::fs::remove_file(&resolved) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(format!("Failed to delete mod file '{source_relpath}': {err}")),
+    }
+}
+
+#[tauri::command]
+pub fn uninstall_mod(
+    state: State<'_, SharedAppState>,
+    mod_id: String,
+) -> Result<UninstallModResult, String> {
+    if state.launch_in_progress.load(Ordering::SeqCst) {
+        return Err("Cannot uninstall a mod while a GW1 launch or server startup is in progress.".into());
+    }
+    let store = state.store.lock().map_err(map_err)?;
+    let Some(existing) = store.get_mod(&mod_id).map_err(map_err)? else {
+        return Err(format!("Mod '{mod_id}' was not found in the library."));
+    };
+    remove_mod_file_safely(&state.paths, &existing.source_relpath)?;
+    let Some((mod_record, deleted_row)) = store.uninstall_or_delete_mod(&mod_id).map_err(map_err)?
+    else {
+        return Err(format!("Mod '{mod_id}' was not found in the library."));
+    };
+    Ok(UninstallModResult {
+        mod_record,
+        deleted_row,
+    })
 }
 
 #[tauri::command]
@@ -532,8 +695,7 @@ async fn resolve_and_sync_enabled_mods(
     manifest
         .sync_to_store(&state.paths, &store)
         .map_err(map_err)?;
-    let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
-    let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+    let _ = store.clear_all_build_fingerprints();
 
     let profile = store.get_profile(profile_id).map_err(map_err)?;
     let all_mods = store.list_mods().map_err(map_err)?;
@@ -619,8 +781,7 @@ pub async fn download_manifest_asset(
         .sync_to_store(&state.paths, &store)
         .map_err(map_err)?;
     if updated_mod {
-        let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
-        let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+        let _ = store.clear_build_fingerprints_for_mod(&asset_id);
     }
     Ok(())
 }
@@ -723,7 +884,15 @@ pub async fn start_cypress_server(
         }
     }
 
-    let profile_id = LaunchMode::Cypress.locked_profile_id().to_string();
+    let profile_id = {
+        let desired = cfg.profile_for_mode(LaunchMode::Cypress);
+        let store = state.store.lock().map_err(map_err)?;
+        if store.get_profile(&desired).is_ok() {
+            desired
+        } else {
+            PRIVATE_PROFILE_ID.to_string()
+        }
+    };
     let (enabled_mod_paths, _) = resolve_and_sync_enabled_mods(&app, &state, &profile_id).await?;
 
     let has_mods = !enabled_mod_paths.is_empty();
@@ -791,12 +960,9 @@ pub async fn launch_gw1(
     validate_profile_id(&profile_id).map_err(map_err)?;
     let _launch_guard = LaunchInProgressGuard::acquire(&state.launch_in_progress)?;
     let cfg = state.config.lock().map_err(map_err)?.clone();
-    let expected_profile = cfg.active_mode.locked_profile_id();
-    if profile_id != expected_profile {
-        return Err(format!(
-            "Profile '{profile_id}' does not match active mode '{}' (expected '{expected_profile}').",
-            cfg.active_mode.display_name()
-        ));
+    {
+        let store = state.store.lock().map_err(map_err)?;
+        store.get_profile(&profile_id).map_err(map_err)?;
     }
     if !disable_mod_ids.is_empty() {
         let store = state.store.lock().map_err(map_err)?;
@@ -1102,5 +1268,15 @@ mod tests {
         ] {
             assert!(validate_external_url(bad).is_err(), "should block {bad}");
         }
+    }
+
+    #[test]
+    fn mod_uninstall_path_validation_rejects_traversal_and_non_fbmod() {
+        assert!(is_safe_mod_relpath("mods/core/FreshBloom.fbmod"));
+        assert!(is_safe_mod_relpath("mods/local/custom.fbmod"));
+        assert!(!is_safe_mod_relpath("../secret.fbmod"));
+        assert!(!is_safe_mod_relpath("mods/core/FreshBloom.dll"));
+        assert!(!is_safe_mod_relpath("/abs/path.fbmod"));
+        assert!(!is_safe_mod_relpath(""));
     }
 }

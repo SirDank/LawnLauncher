@@ -13,14 +13,15 @@ mod tray;
 mod webview_guard;
 
 use commands::{
-    apply_app_update, auto_sort_profile_mods, check_app_update, dismiss_last_session_outcome,
-    download_manifest_asset, evaluate_launch_guardrails, export_diagnostics_archive,
-    get_bootstrap_state, get_cypress_server_status, get_diagnostics, get_log_tail,
-    import_local_mod_file, init_shared_state, launch_gw1, open_external_url, refresh_mod_manifest,
+    apply_app_update, auto_sort_profile_mods, check_app_update, create_profile, delete_profile,
+    dismiss_last_session_outcome, download_manifest_asset, duplicate_profile,
+    evaluate_launch_guardrails, export_diagnostics_archive, get_bootstrap_state,
+    get_cypress_server_status, get_diagnostics, get_log_tail, import_local_mod_file,
+    init_shared_state, launch_gw1, open_external_url, refresh_mod_manifest, rename_profile,
     reorder_profile_mods, reset_profile_mods_to_defaults, restart_ea_background_service_uac,
     rollback_lkg_profile, run_panic_vanilla_reset, save_app_config, scan_downloads_for_mods,
     set_mode_and_profile, shutdown_managed_cypress_server, start_cypress_server,
-    stop_cypress_server, toggle_profile_mod, SharedAppState,
+    stop_cypress_server, toggle_profile_mod, uninstall_mod, SharedAppState,
 };
 use gw1_core::paths::PortablePaths;
 use std::sync::atomic::Ordering;
@@ -61,7 +62,12 @@ fn main() {
             get_bootstrap_state,
             save_app_config,
             set_mode_and_profile,
+            create_profile,
+            duplicate_profile,
+            rename_profile,
+            delete_profile,
             toggle_profile_mod,
+            uninstall_mod,
             auto_sort_profile_mods,
             reorder_profile_mods,
             reset_profile_mods_to_defaults,

@@ -21,6 +21,48 @@ fn utc_now_rfc3339() -> String {
         .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string())
 }
 
+pub fn is_builtin_profile_id(profile_id: &str) -> bool {
+    matches!(profile_id, OFFICIAL_PROFILE_ID | PRIVATE_PROFILE_ID)
+}
+
+fn validate_profile_name(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CoreError::InvalidInput(
+            "Preset name cannot be empty.".into(),
+        ));
+    }
+    if trimmed.chars().count() > 64 {
+        return Err(CoreError::InvalidInput(
+            "Preset name must be 64 characters or fewer.".into(),
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn slugify_profile_name(name: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+        if slug.len() >= 24 {
+            break;
+        }
+    }
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "preset".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 pub struct StateStore {
     conn: Connection,
 }
@@ -333,6 +375,199 @@ impl StateStore {
         Ok(mods)
     }
 
+    pub fn get_mod(&self, mod_id: &str) -> Result<Option<ModRecord>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT id, name, version, tier, category, format, fbmod_version, source_relpath,
+                   size_bytes, sha256, download_policy, installed, update_available, local_import,
+                   opt_in_mutator, description, external_url, guardrails_json, touched_assets_json
+            FROM mods
+            WHERE id = ?1
+            "#,
+        )?;
+        stmt.query_row(params![mod_id], |row| {
+            let guardrails_str: String = row.get(17)?;
+            let assets_str: String = row.get(18)?;
+            let guardrails: ModGuardrails =
+                serde_json::from_str(&guardrails_str).unwrap_or_default();
+            let touched_assets: Vec<String> = serde_json::from_str(&assets_str).unwrap_or_default();
+            Ok(ModRecord {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                version: row.get(2)?,
+                tier: row.get(3)?,
+                category: row.get(4)?,
+                format: row.get(5)?,
+                fbmod_version: row.get::<_, Option<i64>>(6)?.map(|v| v as u32),
+                source_relpath: row.get(7)?,
+                size_bytes: row.get::<_, i64>(8)? as u64,
+                sha256: row.get(9)?,
+                download_policy: row.get(10)?,
+                installed: row.get::<_, i32>(11)? != 0,
+                update_available: row.get::<_, i32>(12)? != 0,
+                local_import: row.get::<_, i32>(13)? != 0,
+                opt_in_mutator: row.get::<_, i32>(14)? != 0,
+                description: row.get(15)?,
+                external_url: row.get(16)?,
+                guardrails,
+                touched_assets,
+            })
+        })
+        .optional()
+        .map_err(CoreError::from)
+    }
+
+    /// Uninstalls a curated mod (keeping its catalog row with `installed = false` and disabling it
+    /// across all profiles) or deletes a local import row outright (cascading `profile_mods`).
+    /// Invalidates cached Frosty build fingerprints for affected profiles.
+    /// Returns `(record, deleted_row)`.
+    pub fn uninstall_or_delete_mod(&self, mod_id: &str) -> Result<Option<(ModRecord, bool)>> {
+        let Some(mut record) = self.get_mod(mod_id)? else {
+            return Ok(None);
+        };
+        let deleted_row = self.with_transaction(|conn| {
+            conn.execute(
+                "DELETE FROM build_cache WHERE profile_id IN (SELECT profile_id FROM profile_mods WHERE mod_id = ?1)",
+                params![mod_id],
+            )?;
+            if record.local_import {
+                conn.execute("DELETE FROM mods WHERE id = ?1", params![mod_id])?;
+                Ok(true)
+            } else {
+                conn.execute(
+                    "UPDATE mods SET installed = 0, update_available = 0 WHERE id = ?1",
+                    params![mod_id],
+                )?;
+                conn.execute(
+                    "UPDATE profile_mods SET enabled = 0 WHERE mod_id = ?1",
+                    params![mod_id],
+                )?;
+                Ok(false)
+            }
+        })?;
+        if !deleted_row {
+            record.installed = false;
+            record.update_available = false;
+        }
+        Ok(Some((record, deleted_row)))
+    }
+
+    fn generate_custom_profile_id(&self, name: &str) -> Result<String> {
+        let slug = slugify_profile_name(name);
+        for _ in 0..8 {
+            let suffix = &Uuid::new_v4().simple().to_string()[..4];
+            let candidate = format!("custom-{slug}-{suffix}");
+            validate_profile_id(&candidate)?;
+            let exists: Option<i32> = self
+                .conn
+                .query_row(
+                    "SELECT 1 FROM profiles WHERE id = ?1",
+                    params![&candidate],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if exists.is_none() {
+                return Ok(candidate);
+            }
+        }
+        Err(CoreError::InvalidInput(
+            "Unable to allocate a unique preset ID.".into(),
+        ))
+    }
+
+    pub fn create_profile(&self, name: &str, description: &str) -> Result<ModProfile> {
+        let clean_name = validate_profile_name(name)?;
+        let clean_desc = description.trim();
+        let id = self.generate_custom_profile_id(&clean_name)?;
+        self.conn.execute(
+            "INSERT INTO profiles (id, name, description) VALUES (?1, ?2, ?3)",
+            params![&id, &clean_name, clean_desc],
+        )?;
+        self.get_profile(&id)
+    }
+
+    pub fn duplicate_profile(&self, source_id: &str, new_name: &str) -> Result<ModProfile> {
+        validate_profile_id(source_id)?;
+        let source = self.get_profile(source_id)?;
+        let clean_name = validate_profile_name(new_name)?;
+        let new_id = self.generate_custom_profile_id(&clean_name)?;
+        let desc = if source.description.is_empty() {
+            format!("Copied from {}.", source.name)
+        } else {
+            source.description.clone()
+        };
+        self.with_transaction(|conn| {
+            conn.execute(
+                "INSERT INTO profiles (id, name, description) VALUES (?1, ?2, ?3)",
+                params![&new_id, &clean_name, &desc],
+            )?;
+            conn.execute(
+                r#"
+                INSERT INTO profile_mods (profile_id, mod_id, enabled, load_order)
+                SELECT ?1, mod_id, enabled, load_order
+                FROM profile_mods
+                WHERE profile_id = ?2
+                "#,
+                params![&new_id, source_id],
+            )?;
+            Ok(())
+        })?;
+        self.get_profile(&new_id)
+    }
+
+    pub fn rename_profile(
+        &self,
+        profile_id: &str,
+        new_name: &str,
+        description: Option<&str>,
+    ) -> Result<ModProfile> {
+        validate_profile_id(profile_id)?;
+        if is_builtin_profile_id(profile_id) {
+            return Err(CoreError::InvalidInput(
+                "Built-in Official and Private presets cannot be renamed.".into(),
+            ));
+        }
+        let clean_name = validate_profile_name(new_name)?;
+        let affected = match description {
+            Some(desc) => self.conn.execute(
+                "UPDATE profiles SET name = ?1, description = ?2 WHERE id = ?3",
+                params![&clean_name, desc.trim(), profile_id],
+            )?,
+            None => self.conn.execute(
+                "UPDATE profiles SET name = ?1 WHERE id = ?2",
+                params![&clean_name, profile_id],
+            )?,
+        };
+        if affected == 0 {
+            return Err(CoreError::NotFound(format!("profile '{profile_id}'")));
+        }
+        self.get_profile(profile_id)
+    }
+
+    pub fn delete_profile(&self, profile_id: &str) -> Result<()> {
+        validate_profile_id(profile_id)?;
+        if is_builtin_profile_id(profile_id) {
+            return Err(CoreError::InvalidInput(
+                "Built-in Official and Private presets cannot be deleted.".into(),
+            ));
+        }
+        self.with_transaction(|conn| {
+            conn.execute(
+                "DELETE FROM build_cache WHERE profile_id = ?1",
+                params![profile_id],
+            )?;
+            conn.execute(
+                "DELETE FROM lkg_snapshots WHERE profile_id = ?1",
+                params![profile_id],
+            )?;
+            let affected = conn.execute("DELETE FROM profiles WHERE id = ?1", params![profile_id])?;
+            if affected == 0 {
+                return Err(CoreError::NotFound(format!("profile '{profile_id}'")));
+            }
+            Ok(())
+        })
+    }
+
     pub fn list_profiles(&self) -> Result<Vec<ModProfile>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, description FROM profiles ORDER BY CASE id WHEN 'official-safe' THEN 0 WHEN 'private' THEN 1 ELSE 2 END, name ASC",
@@ -638,6 +873,19 @@ impl StateStore {
         )?;
         Ok(())
     }
+
+    pub fn clear_build_fingerprints_for_mod(&self, mod_id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM build_cache WHERE profile_id IN (SELECT profile_id FROM profile_mods WHERE mod_id = ?1)",
+            params![mod_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_all_build_fingerprints(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM build_cache", [])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -805,5 +1053,100 @@ mod tests {
         assert!(store
             .set_profile_mod_enabled("../escape", "mod-a", true)
             .is_err());
+    }
+
+    #[test]
+    fn uninstall_curated_keeps_row_and_local_deletes_row_and_invalidates_cache() {
+        let store = StateStore::open_in_memory().unwrap();
+        let mut curated = sample_mod("fresh-bloom");
+        curated.update_available = true;
+        store.upsert_mod(&curated).unwrap();
+        store
+            .set_profile_mod_enabled(PRIVATE_PROFILE_ID, "fresh-bloom", true)
+            .unwrap();
+        store
+            .set_build_fingerprint(PRIVATE_PROFILE_ID, "fp-1")
+            .unwrap();
+
+        let (updated, deleted) = store.uninstall_or_delete_mod("fresh-bloom").unwrap().unwrap();
+        assert!(!deleted);
+        assert!(!updated.installed);
+        assert!(!updated.update_available);
+        assert!(store
+            .get_build_fingerprint(PRIVATE_PROFILE_ID)
+            .unwrap()
+            .is_none());
+        let priv_prof = store.get_profile(PRIVATE_PROFILE_ID).unwrap();
+        assert!(priv_prof
+            .mods
+            .iter()
+            .any(|m| m.mod_id == "fresh-bloom" && !m.enabled));
+
+        let mut local = sample_mod("local-custom-123");
+        local.local_import = true;
+        store.upsert_mod(&local).unwrap();
+        store
+            .set_profile_mod_enabled(PRIVATE_PROFILE_ID, "local-custom-123", true)
+            .unwrap();
+        store
+            .set_build_fingerprint(PRIVATE_PROFILE_ID, "fp-2")
+            .unwrap();
+        let (_, local_deleted) = store
+            .uninstall_or_delete_mod("local-custom-123")
+            .unwrap()
+            .unwrap();
+        assert!(local_deleted);
+        assert!(store.get_mod("local-custom-123").unwrap().is_none());
+        assert!(store
+            .get_build_fingerprint(PRIVATE_PROFILE_ID)
+            .unwrap()
+            .is_none());
+        assert!(!store
+            .get_profile(PRIVATE_PROFILE_ID)
+            .unwrap()
+            .mods
+            .iter()
+            .any(|m| m.mod_id == "local-custom-123"));
+    }
+
+    #[test]
+    fn supports_custom_preset_crud_and_protects_builtins() {
+        let store = StateStore::open_in_memory().unwrap();
+        store.upsert_mod(&sample_mod("mod-a")).unwrap();
+        store
+            .set_profile_mod_enabled(PRIVATE_PROFILE_ID, "mod-a", true)
+            .unwrap();
+
+        assert!(store.rename_profile(OFFICIAL_PROFILE_ID, "Renamed", None).is_err());
+        assert!(store.delete_profile(PRIVATE_PROFILE_ID).is_err());
+
+        let created = store.create_profile("Night Ops", "Custom night preset").unwrap();
+        assert!(created.id.starts_with("custom-night-ops-"));
+        assert_eq!(created.name, "Night Ops");
+
+        let dup = store
+            .duplicate_profile(PRIVATE_PROFILE_ID, "Lan Party!")
+            .unwrap();
+        assert!(dup.mods.iter().any(|m| m.mod_id == "mod-a" && m.enabled));
+
+        let renamed = store
+            .rename_profile(&dup.id, "Co-op Night", Some("Updated"))
+            .unwrap();
+        assert_eq!(renamed.name, "Co-op Night");
+        assert_eq!(renamed.description, "Updated");
+
+        store.set_build_fingerprint(&renamed.id, "fp-custom").unwrap();
+        store
+            .record_lkg_snapshot(
+                &renamed.id,
+                LaunchMode::Gardengate,
+                90,
+                &["mod-a".into()],
+            )
+            .unwrap();
+        store.delete_profile(&renamed.id).unwrap();
+        assert!(store.get_profile(&renamed.id).is_err());
+        assert!(store.get_build_fingerprint(&renamed.id).unwrap().is_none());
+        assert!(store.get_latest_lkg_snapshot(&renamed.id).unwrap().is_none());
     }
 }

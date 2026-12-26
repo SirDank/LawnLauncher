@@ -3,7 +3,12 @@
 // Frosty / asset download streams so every interactive control works live in browser preview.
 
 import manifestData from "../../../../mods-manifest.json" with { type: "json" };
-import { autoSortProfileEntries, matchCuratedModByFilename } from "./rules";
+import {
+  autoSortProfileEntries,
+  defaultProfileIdForMode,
+  isBuiltinProfileId,
+  matchCuratedModByFilename
+} from "./rules";
 import type {
   AppConfig,
   AppUpdateCheck,
@@ -21,7 +26,8 @@ import type {
   OfflineMapPreset,
   PanicResetReport,
   ServerRole,
-  ToolStatusRecord
+  ToolStatusRecord,
+  UninstallModResult
 } from "./types";
 
 const INITIAL_TOOLS: ToolStatusRecord[] = manifestData.tools.map((tool) => ({
@@ -354,7 +360,8 @@ class MockBackend {
       server_level_path: "_pvz/Levels/Mainstreet/Level_COOP_Mainstreet/Level_COOP_Mainstreet",
       server_layer_inclusion: "GameMode=Coop0",
       server_console: true,
-      max_players: 24
+      max_players: 24,
+      direct_proxy_mode: false
     },
     cypress: {
       role: "local",
@@ -368,7 +375,8 @@ class MockBackend {
       server_level_path: "_pvz/Levels/Mainstreet/Level_COOP_Mainstreet/Level_COOP_Mainstreet",
       server_layer_inclusion: "GameMode=TeamDeathMatch0;TOD=Day",
       server_console: true,
-      max_players: 24
+      max_players: 24,
+      direct_proxy_mode: false
     }
   };
 
@@ -388,7 +396,7 @@ class MockBackend {
       "[2026-12-07T10:01:02Z] INFO  Portable root verified at C:\\Games\\LawnLauncher (data\\webview isolated)",
       "[2026-12-07T10:01:02Z] INFO  Clean boot — no interrupted data\\session_guard.json sentinel found",
       "[2026-12-07T10:01:03Z] INFO  Discovered PVZ.Main_Win64_Retail.exe via EA / Origin Uninstall Registry",
-      "[2026-12-07T10:01:03Z] INFO  Verified x64 VC++ Redistributables (vcruntime140.dll, msvcp140.dll)",
+      "[2026-12-07T10:01:03Z] INFO  Verified x64 VC++ Redistributables (vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll)",
       "[2026-12-07T10:01:04Z] INFO  Synced 87 curated GW1 mods (32 auto-sync) against mod-assets manifest (100% SHA-256 verified)"
     ],
     "frosty-worker.log": [
@@ -397,13 +405,19 @@ class MockBackend {
     "dinput8-proxy.log": [
       "[dinput8-proxy] Ready — waiting for next Private/Offline launch_manifest.json (unstaged on Official EA)"
     ],
+    "gardengate.log": [
+      "[GardenGate] Ready — Gate.log is copied here automatically after each GardenGate session."
+    ],
     "cypress-server.log": [
       "[cypress-server] Idle — start Managed Cypress Dedicated Server to capture live stdout/stderr here."
     ]
   };
 
   getBootstrap(): BootstrapPayload {
-    const activeProfile = this.config.mode_profiles.map[this.config.active_mode];
+    const bound = this.config.mode_profiles.map[this.config.active_mode];
+    const activeProfile = this.profiles.some((p) => p.id === bound)
+      ? bound
+      : defaultProfileIdForMode(this.config.active_mode);
     return clone({
       app_version: this.appVersion,
       portable_root: "C:\\Games\\LawnLauncher",
@@ -452,9 +466,121 @@ class MockBackend {
     return clone(this.config);
   }
 
-  setModeAndProfile(mode: LaunchMode): AppConfig {
+  setModeAndProfile(mode: LaunchMode, profileId?: string | null): AppConfig {
+    if (profileId) {
+      if (!this.profiles.some((p) => p.id === profileId)) {
+        throw new Error(`Profile not found: ${profileId}`);
+      }
+      this.config.mode_profiles.map[mode] = profileId;
+    }
     this.config.active_mode = mode;
     return clone(this.config);
+  }
+
+  createProfile(name: string, description = ""): ModProfile {
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error("Preset name cannot be empty.");
+    if (cleanName.length > 64) throw new Error("Preset name must be 64 characters or fewer.");
+    const slug =
+      cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 24) || "preset";
+    const id = `custom-${slug}-${Math.random().toString(16).slice(2, 6)}`;
+    const profile: ModProfile = {
+      id,
+      name: cleanName,
+      description: description.trim(),
+      mods: []
+    };
+    this.profiles = [...this.profiles, profile];
+    this.appendLog("lawnlauncher.log", `Created custom preset '${cleanName}' (${id}).`);
+    return clone(profile);
+  }
+
+  duplicateProfile(sourceProfileId: string, newName: string): ModProfile {
+    const source = this.profiles.find((p) => p.id === sourceProfileId);
+    if (!source) throw new Error(`Profile not found: ${sourceProfileId}`);
+    const created = this.createProfile(
+      newName,
+      source.description || `Copied from ${source.name}.`
+    );
+    const target = this.profiles.find((p) => p.id === created.id);
+    if (target) {
+      target.mods = clone(source.mods);
+      this.appendLog(
+        "lawnlauncher.log",
+        `Duplicated preset '${source.name}' into '${target.name}' (${target.mods.filter((m) => m.enabled).length} enabled).`
+      );
+      return clone(target);
+    }
+    return created;
+  }
+
+  renameProfile(profileId: string, newName: string, description?: string | null): ModProfile {
+    if (isBuiltinProfileId(profileId)) {
+      throw new Error("Built-in Official and Private presets cannot be renamed.");
+    }
+    const profile = this.profiles.find((p) => p.id === profileId);
+    if (!profile) throw new Error(`Profile not found: ${profileId}`);
+    const cleanName = newName.trim();
+    if (!cleanName) throw new Error("Preset name cannot be empty.");
+    if (cleanName.length > 64) throw new Error("Preset name must be 64 characters or fewer.");
+    profile.name = cleanName;
+    if (description !== undefined && description !== null) {
+      profile.description = description.trim();
+    }
+    this.appendLog("lawnlauncher.log", `Renamed preset '${profileId}' to '${cleanName}'.`);
+    return clone(profile);
+  }
+
+  deleteProfile(profileId: string): AppConfig {
+    if (isBuiltinProfileId(profileId)) {
+      throw new Error("Built-in Official and Private presets cannot be deleted.");
+    }
+    const idx = this.profiles.findIndex((p) => p.id === profileId);
+    if (idx < 0) throw new Error(`Profile not found: ${profileId}`);
+    const [removed] = this.profiles.splice(idx, 1);
+    delete this.lkgByProfile[profileId];
+    for (const mode of ["official_ea", "offline_ai", "gardengate", "cypress"] as LaunchMode[]) {
+      if (this.config.mode_profiles.map[mode] === profileId) {
+        this.config.mode_profiles.map[mode] = defaultProfileIdForMode(mode);
+      }
+    }
+    this.appendLog("lawnlauncher.log", `Deleted custom preset '${removed.name}' (${profileId}).`);
+    return clone(this.config);
+  }
+
+  uninstallMod(modId: string): UninstallModResult {
+    const idx = this.mods.findIndex((m) => m.id === modId);
+    if (idx < 0) throw new Error(`Mod not found: ${modId}`);
+    const mod = this.mods[idx];
+    if (mod.local_import) {
+      this.mods.splice(idx, 1);
+      for (const profile of this.profiles) {
+        profile.mods = profile.mods.filter((e) => e.mod_id !== modId);
+      }
+      this.appendLog(
+        "lawnlauncher.log",
+        `Removed local mod '${mod.name}' (${mod.source_relpath}).`
+      );
+      return { mod: clone(mod), deleted_row: true };
+    }
+    mod.installed = false;
+    mod.update_available = false;
+    for (const profile of this.profiles) {
+      for (const entry of profile.mods) {
+        if (entry.mod_id === modId) {
+          entry.enabled = false;
+        }
+      }
+    }
+    this.appendLog(
+      "lawnlauncher.log",
+      `Uninstalled curated mod file '${mod.name}' (${mod.source_relpath}).`
+    );
+    return { mod: clone(mod), deleted_row: false };
   }
 
   toggleProfileMod(profileId: string, modId: string, enabled: boolean): ModProfile {
@@ -861,9 +987,24 @@ class MockBackend {
       );
     } else {
       this.dinputStaged = true;
+      const useDirectGg =
+        this.config.active_mode === "gardengate" &&
+        (Boolean(this.config.gardengate.direct_proxy_mode) ||
+          (!this.config.gardengate.enable_map_loader &&
+            !this.config.gardengate.enable_cinematic_tools));
+      if (this.config.active_mode === "gardengate") {
+        this.appendLog(
+          "gardengate.log",
+          useDirectGg
+            ? `[GardenGate] Direct mode staged GardenGate_GW1.dll as dinput8.dll (role=${effectiveRole ?? "local"}).`
+            : `[GardenGate] Chained under LawnLauncher dinput8.dll proxy (role=${effectiveRole ?? "local"}, map_loader=${this.config.gardengate.enable_map_loader}).`
+        );
+      }
       this.appendLog(
         "dinput8-proxy.log",
-        `Staged launch_manifest.json (mode=${this.config.active_mode}${effectiveRole ? `, role=${effectiveRole}` : ""}) and verified SHA-256 digests.`
+        useDirectGg
+          ? `Direct GardenGate mode — staged GardenGate_GW1.dll as dinput8.dll without launch_manifest.json.`
+          : `Staged launch_manifest.json (mode=${this.config.active_mode}${effectiveRole ? `, role=${effectiveRole}` : ""}) and verified SHA-256 digests.`
       );
     }
 
@@ -935,7 +1076,7 @@ class MockBackend {
           id: "vcpp_x64",
           label: "Visual C++ x64 Redistributable",
           status: "ok",
-          detail: "vcruntime140.dll and msvcp140.dll verified in System32."
+          detail: "vcruntime140.dll, vcruntime140_1.dll, and msvcp140.dll verified in System32."
         },
         {
           id: "webview2",

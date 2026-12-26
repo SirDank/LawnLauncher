@@ -43,6 +43,10 @@ pub struct LaunchPlan {
     #[serde(default)]
     pub auto_restart_ea_service_uac: bool,
     pub manifest: Option<LaunchManifest>,
+    /// When set (Direct GardenGate compatibility mode), stage this verified backend DLL
+    /// directly as `<GameDir>\dinput8.dll` and skip the Rust chain-loader manifest.
+    #[serde(default)]
+    pub direct_backend_dll_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -144,6 +148,7 @@ pub fn prepare_launch_plan(
                 uses_uac_elevation: auto_uac,
                 auto_restart_ea_service_uac: auto_uac,
                 manifest: None,
+                direct_backend_dll_path: None,
             })
         }
         LaunchMode::OfflineAi => {
@@ -211,6 +216,7 @@ pub fn prepare_launch_plan(
                 uses_uac_elevation: false,
                 auto_restart_ea_service_uac: false,
                 manifest: Some(manifest),
+                direct_backend_dll_path: None,
             })
         }
         LaunchMode::Gardengate | LaunchMode::Cypress => {
@@ -231,8 +237,9 @@ pub fn prepare_launch_plan(
             let dll_path = paths.tools_dir.join(dll_name);
             let is_dedicated_cypress = !is_gg && effective_srv.role == ServerRole::Host;
 
+            let force_direct_gg = is_gg && effective_srv.direct_proxy_mode;
             let mut companions = Vec::new();
-            if !is_dedicated_cypress && effective_srv.enable_map_loader {
+            if !is_dedicated_cypress && !force_direct_gg && effective_srv.enable_map_loader {
                 let ml = paths.tools_dir.join("PvZ-GW-Map-Loader.dll");
                 if ml.is_file() {
                     companions.push(CompanionDllSpec {
@@ -251,7 +258,7 @@ pub fn prepare_launch_plan(
                     });
                 }
             }
-            if !is_dedicated_cypress && effective_srv.enable_cinematic_tools {
+            if !is_dedicated_cypress && !force_direct_gg && effective_srv.enable_cinematic_tools {
                 let cam = paths.tools_dir.join("GW1-CameraTools.dll");
                 if cam.is_file() {
                     companions.push(CompanionDllSpec {
@@ -267,6 +274,38 @@ pub fn prepare_launch_plan(
                         required: false,
                     });
                 }
+            }
+
+            let use_direct_gg = force_direct_gg || (is_gg && companions.is_empty());
+            let args = build_private_server_args(
+                config.active_mode,
+                &effective_srv,
+                moddata_rel.as_deref(),
+                &effective_srv.server_level_path,
+                &effective_srv.server_layer_inclusion,
+            );
+            let env_vars = build_direct_launch_env(config.active_mode, Some(&effective_srv), &args);
+
+            if use_direct_gg {
+                let _ = resolve_verified_tool_sha256(
+                    &dll_path,
+                    pinned_hashes.get(dll_name).map(String::as_str),
+                    true,
+                )?;
+                return Ok(LaunchPlan {
+                    session_id,
+                    mode: config.active_mode,
+                    profile_id: profile_id.to_string(),
+                    executable: exe_path.to_string_lossy().into_owned(),
+                    args,
+                    env_vars,
+                    process_local_game_data_dir: moddata_abs,
+                    uses_proxy: true,
+                    uses_uac_elevation: false,
+                    auto_restart_ea_service_uac: false,
+                    manifest: None,
+                    direct_backend_dll_path: Some(dll_path.to_string_lossy().into_owned()),
+                });
             }
 
             let manifest = LaunchManifest {
@@ -295,15 +334,6 @@ pub fn prepare_launch_plan(
             };
             manifest.validate()?;
 
-            let args = build_private_server_args(
-                config.active_mode,
-                &effective_srv,
-                moddata_rel.as_deref(),
-                &effective_srv.server_level_path,
-                &effective_srv.server_layer_inclusion,
-            );
-            let env_vars = build_direct_launch_env(config.active_mode, Some(&effective_srv), &args);
-
             Ok(LaunchPlan {
                 session_id,
                 mode: config.active_mode,
@@ -316,13 +346,17 @@ pub fn prepare_launch_plan(
                 uses_uac_elevation: false,
                 auto_restart_ea_service_uac: false,
                 manifest: Some(manifest),
+                direct_backend_dll_path: None,
             })
         }
     }
 }
 
 fn stage_proxy_for_plan(paths: &PortablePaths, game_dir: &Path, plan: &LaunchPlan) -> Result<()> {
-    let proxy_src = paths.tools_dir.join("dinput8.dll");
+    let proxy_src = match plan.direct_backend_dll_path {
+        Some(ref direct) => PathBuf::from(direct),
+        None => paths.tools_dir.join("dinput8.dll"),
+    };
     if !proxy_src.is_file() {
         return Err(LauncherError::MissingTool(proxy_src.display().to_string()));
     }
@@ -336,12 +370,47 @@ fn stage_proxy_for_plan(paths: &PortablePaths, game_dir: &Path, plan: &LaunchPla
     if needs_copy {
         fs::copy(&proxy_src, &proxy_dst)?;
     }
+    let manifest_path = game_dir.join(LAUNCH_MANIFEST_FILENAME);
     if let Some(ref manifest) = plan.manifest {
-        let manifest_path = game_dir.join(LAUNCH_MANIFEST_FILENAME);
         let serialized = serde_json::to_string_pretty(manifest)?;
         write_bytes_atomic(&manifest_path, serialized.as_bytes())?;
+    } else if manifest_path.is_file() {
+        let _ = fs::remove_file(&manifest_path);
     }
     Ok(())
+}
+
+/// Copies a bounded tail of `<GameDir>\Gate.log` (up to 2 MiB) into portable `data/logs/gardengate.log`
+/// so GardenGate hook diagnostics survive session cleanup and appear inside Diagnostics.
+pub fn capture_gardengate_log(game_dir: &Path, logs_dir: &Path) {
+    const MAX_CAPTURE_BYTES: u64 = 2 * 1024 * 1024;
+    let src = game_dir.join("Gate.log");
+    let Ok(mut file) = fs::File::open(&src) else {
+        return;
+    };
+    let Ok(meta) = file.metadata() else {
+        return;
+    };
+    use std::io::{Read, Seek, SeekFrom};
+    let len = meta.len();
+    let truncated = len > MAX_CAPTURE_BYTES;
+    if truncated && file.seek(SeekFrom::Start(len - MAX_CAPTURE_BYTES)).is_err() {
+        return;
+    }
+    let mut buf = Vec::with_capacity(len.min(MAX_CAPTURE_BYTES) as usize);
+    if file.take(MAX_CAPTURE_BYTES).read_to_end(&mut buf).is_err() {
+        return;
+    }
+    let slice = if truncated {
+        match buf.iter().position(|&b| b == b'\n') {
+            Some(pos) if pos + 1 < buf.len() => &buf[pos + 1..],
+            _ => buf.as_slice(),
+        }
+    } else {
+        buf.as_slice()
+    };
+    let _ = fs::create_dir_all(logs_dir);
+    let _ = fs::write(logs_dir.join("gardengate.log"), slice);
 }
 
 /// Starts a managed Cypress Dedicated Server process without blocking on exit.
@@ -540,9 +609,13 @@ pub fn execute_launch_plan_with_options(
     let qualified_for_lkg =
         duration_secs >= LKG_STABILITY_SECS && (exit_code == Some(0) || waited_ea_relaunch);
 
+    if plan.mode == LaunchMode::Gardengate {
+        capture_gardengate_log(game_dir, &paths.logs_dir);
+    }
+
     guard.finish_preserving_proxy(preserve_proxy_on_exit)?;
 
-    let proxy_status = if plan.uses_proxy {
+    let proxy_status = if plan.uses_proxy && plan.direct_backend_dll_path.is_none() {
         fs::read_to_string(&proxy_status_path)
             .ok()
             .and_then(|raw| serde_json::from_str::<ProxyStatusReport>(&raw).ok())
@@ -746,5 +819,42 @@ mod tests {
             prepare_launch_plan(&paths, &cfg, "private", true, Some(ServerRole::Host)).unwrap();
         assert!(host_plan.args.contains(&"-server".to_string()));
         assert!(host_plan.manifest.unwrap().companions.is_empty());
+    }
+
+    #[test]
+    fn gardengate_direct_mode_stages_backend_dll_without_manifest_and_captures_gate_log() {
+        let tmp = tempdir().unwrap();
+        let paths = PortablePaths::from_root(tmp.path().join("app"));
+        paths.ensure_layout().unwrap();
+        fs::write(paths.tools_dir.join("GardenGate_GW1.dll"), b"gg-dll").unwrap();
+        fs::write(paths.tools_dir.join("PvZ-GW-Map-Loader.dll"), b"ml-dll").unwrap();
+        let game_dir = tmp.path().join("GW1");
+        fs::create_dir_all(&game_dir).unwrap();
+        fs::write(game_dir.join(GW1_EXE_NAME), b"MZ").unwrap();
+        // Seed a stale manifest to confirm direct mode cleans it up.
+        fs::write(game_dir.join(LAUNCH_MANIFEST_FILENAME), b"{}").unwrap();
+
+        let mut cfg = AppConfig {
+            gw1_install_dir: Some(game_dir.to_string_lossy().into_owned()),
+            active_mode: LaunchMode::Gardengate,
+            ..Default::default()
+        };
+        cfg.gardengate.direct_proxy_mode = true;
+
+        let plan = prepare_launch_plan(&paths, &cfg, "private", false, None).unwrap();
+        assert!(plan.uses_proxy);
+        assert!(plan.manifest.is_none());
+        assert!(plan.direct_backend_dll_path.is_some());
+
+        stage_proxy_for_plan(&paths, &game_dir, &plan).unwrap();
+        assert_eq!(fs::read(game_dir.join("dinput8.dll")).unwrap(), b"gg-dll");
+        assert!(!game_dir.join(LAUNCH_MANIFEST_FILENAME).exists());
+
+        fs::write(game_dir.join("Gate.log"), b"[GardenGate] init ok\n").unwrap();
+        capture_gardengate_log(&game_dir, &paths.logs_dir);
+        assert_eq!(
+            fs::read_to_string(paths.logs_dir.join("gardengate.log")).unwrap(),
+            "[GardenGate] init ok\n"
+        );
     }
 }

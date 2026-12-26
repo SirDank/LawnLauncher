@@ -408,42 +408,67 @@
         </div>
       </div>
 
-      <div
-        class="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-control)] pt-4"
-      >
-        <div class="flex flex-wrap items-center gap-5 text-[13px] text-[var(--fg-primary)]">
-          <label class="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={settings.enable_map_loader}
-              onchange={(e) => updateField("enable_map_loader", e.currentTarget.checked)}
-              class="fluent-checkbox"
-            />
-            <span class="flex items-center gap-1.5">
-              Map Loader <kbd class="fluent-kbd">INSERT</kbd>
+      <div class="space-y-3 border-t border-[var(--border-control)] pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-5 text-[13px] text-[var(--fg-primary)]">
+            <label
+              class="flex items-center gap-2 {!isCypress && settings.direct_proxy_mode
+                ? 'cursor-not-allowed opacity-50'
+                : 'cursor-pointer'}"
+            >
+              <input
+                type="checkbox"
+                disabled={!isCypress && Boolean(settings.direct_proxy_mode)}
+                checked={settings.enable_map_loader}
+                onchange={(e) => updateField("enable_map_loader", e.currentTarget.checked)}
+                class="fluent-checkbox"
+              />
+              <span class="flex items-center gap-1.5">
+                Map Loader <kbd class="fluent-kbd">INSERT</kbd>
+              </span>
+            </label>
+            <label
+              class="flex items-center gap-2 {!isCypress && settings.direct_proxy_mode
+                ? 'cursor-not-allowed opacity-50'
+                : 'cursor-pointer'}"
+            >
+              <input
+                type="checkbox"
+                disabled={!isCypress && Boolean(settings.direct_proxy_mode)}
+                checked={settings.enable_cinematic_tools}
+                onchange={(e) => updateField("enable_cinematic_tools", e.currentTarget.checked)}
+                class="fluent-checkbox"
+              />
+              <span>Cinematic Tools</span>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-2.5 text-[12px]">
+            <span class="tabular text-[var(--fg-secondary)]">
+              AI Bots · {launcher.aiBotsEnabled ? "24v24" : "Off"}
             </span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={settings.enable_cinematic_tools}
-              onchange={(e) => updateField("enable_cinematic_tools", e.currentTarget.checked)}
-              class="fluent-checkbox"
+            <ToggleSwitch
+              checked={launcher.aiBotsEnabled}
+              label={isCypress ? "Toggle AI Bots for Cypress" : "Toggle AI Bots for GardenGate"}
+              ontoggle={() => launcher.toggleAiBots(!launcher.aiBotsEnabled)}
             />
-            <span>Cinematic Tools</span>
-          </label>
+          </div>
         </div>
 
-        <div class="flex items-center gap-2.5 text-[12px]">
-          <span class="tabular text-[var(--fg-secondary)]">
-            AI Bots · {launcher.aiBotsEnabled ? "24v24" : "Off"}
-          </span>
-          <ToggleSwitch
-            checked={launcher.aiBotsEnabled}
-            label={isCypress ? "Toggle AI Bots for Cypress" : "Toggle AI Bots for GardenGate"}
-            ontoggle={() => launcher.toggleAiBots(!launcher.aiBotsEnabled)}
-          />
-        </div>
+        {#if !isCypress}
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <label class="flex cursor-pointer items-center gap-2 text-[var(--fg-secondary)]">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.direct_proxy_mode)}
+                onchange={(e) => updateField("direct_proxy_mode", e.currentTarget.checked)}
+                class="fluent-checkbox"
+              />
+              <span>Direct GardenGate mode (skip proxy chaining if startup crashes)</span>
+            </label>
+            <span class="mono text-[11px] text-[var(--fg-tertiary)]">data\logs\gardengate.log</span>
+          </div>
+        {/if}
       </div>
     </div>
   </div>

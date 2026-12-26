@@ -31,6 +31,7 @@ mod win32_proxy {
         verify_dll_digest, write_proxy_status_report, LaunchManifest, LoadTiming, ProxyDllFailure,
         ProxyStatusReport, LAUNCH_MANIFEST_FILENAME,
     };
+    use std::cell::Cell;
     use std::ffi::c_void;
     use std::fs::OpenOptions;
     use std::io::Write;
@@ -85,6 +86,31 @@ mod win32_proxy {
     static SYSTEM_DINPUT8: OnceLock<Option<SystemDInput8>> = OnceLock::new();
     static CHAIN_INIT: Once = Once::new();
     static LOG_LOCK: Mutex<()> = Mutex::new(());
+
+    thread_local! {
+        static IN_CHAIN_INIT: Cell<bool> = const { Cell::new(false) };
+    }
+
+    struct ChainInitGuard;
+
+    impl ChainInitGuard {
+        fn enter() -> Option<Self> {
+            IN_CHAIN_INIT.with(|flag| {
+                if flag.get() {
+                    None
+                } else {
+                    flag.set(true);
+                    Some(Self)
+                }
+            })
+        }
+    }
+
+    impl Drop for ChainInitGuard {
+        fn drop(&mut self) {
+            IN_CHAIN_INIT.with(|flag| flag.set(false));
+        }
+    }
 
     fn to_wide_null(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -217,6 +243,14 @@ mod win32_proxy {
     }
 
     fn initialize_chain_loader() {
+        // Prevent same-thread re-entrant initialization if a loaded backend DLL calls
+        // DirectInput8Create during its own DllMain / MinHook setup (avoids Once deadlock),
+        // while allowing other threads to block until CHAIN_INIT finishes.
+        let Some(_reentrancy_guard) = ChainInitGuard::enter() else {
+            return;
+        };
+        // Ensure System32\dinput8.dll exports are resolved BEFORE any backend DLL hooks them.
+        let _ = system_dinput8();
         CHAIN_INIT.call_once(|| {
             let Some(game_dir) = current_dll_or_exe_dir() else {
                 return;
@@ -326,15 +360,9 @@ mod win32_proxy {
     /// Detached Win32 bootstrap thread started from DllMain.
     /// Windows guarantees this thread does not run until DllMain returns and the OS loader
     /// lock is released, enabling early server-backend hooks (GardenGate/Cypress) with zero
-    /// loader-lock deadlock risk.
+    /// loader-lock deadlock risk. Runs at normal thread priority to avoid racing early
+    /// CRT/MinHook initialization inside GW1 or backend DLLs.
     unsafe extern "system" fn bootstrap_thread_proc(_param: *mut c_void) -> u32 {
-        // Prioritize immediate server-backend hook initialization ahead of GW1's fb::realMain.
-        unsafe {
-            windows_sys::Win32::System::Threading::SetThreadPriority(
-                windows_sys::Win32::System::Threading::GetCurrentThread(),
-                windows_sys::Win32::System::Threading::THREAD_PRIORITY_HIGHEST,
-            );
-        }
         let _ = system_dinput8();
         initialize_chain_loader();
         0

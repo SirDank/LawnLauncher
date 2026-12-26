@@ -70,6 +70,10 @@ pub struct PrivateServerSettings {
     pub server_console: bool,
     #[serde(default = "default_max_players")]
     pub max_players: u8,
+    /// When enabled on GardenGate, stage `GardenGate_GW1.dll` directly as `dinput8.dll`
+    /// without the Rust chain-loader proxy (fixes MinHook recursion/AV on affected PCs).
+    #[serde(default)]
+    pub direct_proxy_mode: bool,
 }
 
 impl Default for PrivateServerSettings {
@@ -87,6 +91,7 @@ impl Default for PrivateServerSettings {
             server_layer_inclusion: default_server_layer_inclusion(),
             server_console: true,
             max_players: default_max_players(),
+            direct_proxy_mode: false,
         }
     }
 }
@@ -134,7 +139,23 @@ impl Default for AppConfig {
 
 impl AppConfig {
     pub fn sanitize_in_place(&mut self) {
-        self.mode_profiles = ModeProfileBindings::default();
+        for mode in [
+            LaunchMode::OfficialEa,
+            LaunchMode::OfflineAi,
+            LaunchMode::Gardengate,
+            LaunchMode::Cypress,
+        ] {
+            let valid = self
+                .mode_profiles
+                .map
+                .get(&mode)
+                .is_some_and(|pid| !pid.is_empty() && crate::paths::validate_profile_id(pid).is_ok());
+            if !valid {
+                self.mode_profiles
+                    .map
+                    .insert(mode, mode.locked_profile_id().to_string());
+            }
+        }
         self.gardengate.max_players = self.gardengate.max_players.clamp(2, 24);
         self.cypress.max_players = self.cypress.max_players.clamp(2, 24);
         if self.gardengate.port == 0 {
@@ -176,7 +197,12 @@ impl AppConfig {
     }
 
     pub fn profile_for_mode(&self, mode: LaunchMode) -> String {
-        mode.locked_profile_id().to_string()
+        self.mode_profiles
+            .map
+            .get(&mode)
+            .filter(|pid| !pid.is_empty() && crate::paths::validate_profile_id(pid).is_ok())
+            .cloned()
+            .unwrap_or_else(|| mode.locked_profile_id().to_string())
     }
 }
 
@@ -265,5 +291,29 @@ mod tests {
         assert_eq!(reloaded.gardengate.port, 25200);
         assert_eq!(reloaded.cypress.max_players, 2);
         assert_eq!(reloaded.cypress.port, 25201);
+    }
+
+    #[test]
+    fn preserves_valid_custom_mode_profile_bindings_and_direct_proxy_mode() {
+        let dir = tempdir().unwrap();
+        let cfg_path = dir.path().join("custom.toml");
+        let mut cfg = AppConfig::default();
+        cfg.mode_profiles
+            .map
+            .insert(LaunchMode::Gardengate, "custom-night-ops-1a2b".into());
+        cfg.mode_profiles
+            .map
+            .insert(LaunchMode::OfflineAi, "../bad".into());
+        cfg.gardengate.direct_proxy_mode = true;
+        cfg.save_atomic(&cfg_path).unwrap();
+
+        let loaded = AppConfig::load_or_default(&cfg_path).unwrap();
+        assert_eq!(
+            loaded.profile_for_mode(LaunchMode::Gardengate),
+            "custom-night-ops-1a2b"
+        );
+        assert_eq!(loaded.profile_for_mode(LaunchMode::OfflineAi), "private");
+        assert!(loaded.gardengate.direct_proxy_mode);
+        assert!(!loaded.cypress.direct_proxy_mode);
     }
 }

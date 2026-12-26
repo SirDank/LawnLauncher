@@ -14,6 +14,21 @@ export const LAWN_GREEN_ACCENT = {
   lightHex: "#6ccb5f"
 } as const;
 
+export const BUILTIN_PROFILE_IDS = ["official-safe", "private"] as const;
+
+export function isBuiltinProfileId(profileId: string): boolean {
+  return (BUILTIN_PROFILE_IDS as readonly string[]).includes(profileId);
+}
+
+export function defaultProfileIdForMode(mode: string): string {
+  return mode === "official_ea" ? "official-safe" : "private";
+}
+
+export const LEGACY_CORE_MOD_RENAMES: Record<string, string> = {
+  "gw2-abilities-in-gw1-v3.fbmod": "gw2-abilities-in-gw1.fbmod",
+  "pvz-gw1-graveyard-ops-v1.1.fbmod": "pvz-gw1-graveyard-ops.fbmod"
+};
+
 export type ModFilterTab = "all" | "core" | "heavy" | "local" | "enabled";
 
 export interface FilteredModRow {
@@ -252,62 +267,37 @@ export function getExternalSourceLabel(url: string | null | undefined): string {
 }
 
 export function normalizeModToken(value: string): string {
-  const withoutExt = value
-    .trim()
-    .replace(/\.(fbmod|zip|rar|7z)$/i, "")
-    .replace(/[-_\s]+v?\d+(?:[._-]\d+)*(?:[a-z])?(?:[-_\s]+\d{6,})?$/i, "");
+  const withoutExt = value.trim().replace(/\.(fbmod|zip|rar|7z)$/i, "");
   return withoutExt.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
 /**
- * Matches a downloaded mod filename (such as a Nexus Mods archive or `.fbmod`)
- * to its curated card so imports update the existing card cleanly without duplicates.
+ * Matches a local mod filename strictly against a curated card's exact normalized canonical
+ * filename stem (including known legacy v1.0.0/v1.0.1 filenames). Never performs loose
+ * substring or title matching so similarly named custom mods import separately.
  */
 export function matchCuratedModByFilename(filename: string, mods: ModRecord[]): ModRecord | null {
   const stemNorm = normalizeModToken(filename);
-  const rawNorm = filename
-    .trim()
-    .replace(/\.(fbmod|zip|rar|7z)$/i, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-  if (!stemNorm && !rawNorm) return null;
+  if (!stemNorm) return null;
 
   const curated = mods.filter((m) => !m.local_import && m.tier !== "local");
 
-  // Stage 1: Exact normalized match against source filename, id, or name
   for (const mod of curated) {
     const relName = mod.source_relpath.split("/").pop() ?? mod.source_relpath;
-    const candidates = [
-      normalizeModToken(relName),
-      normalizeModToken(mod.id),
-      normalizeModToken(mod.name)
-    ].filter((c) => c.length >= 4);
-
-    if (candidates.some((c) => c === stemNorm || c === rawNorm)) {
+    if (normalizeModToken(relName) === stemNorm) {
       return mod;
     }
-  }
-
-  // Stage 2: Substring match for Nexus versioned filenames (e.g. "Fresh-Bloom Remastered-13-1-0-4.zip")
-  let best: { mod: ModRecord; score: number } | null = null;
-  for (const mod of curated) {
-    const relName = mod.source_relpath.split("/").pop() ?? mod.source_relpath;
-    const candidates = [
-      normalizeModToken(relName),
-      normalizeModToken(mod.id),
-      normalizeModToken(mod.name)
-    ].filter((c) => c.length >= 5);
-
-    for (const c of candidates) {
-      if (rawNorm.includes(c) || (stemNorm.length >= 5 && c.includes(stemNorm))) {
-        if (!best || c.length > best.score) {
-          best = { mod, score: c.length };
-        }
+    for (const [legacyName, staticName] of Object.entries(LEGACY_CORE_MOD_RENAMES)) {
+      if (
+        staticName.toLowerCase() === relName.toLowerCase() &&
+        normalizeModToken(legacyName) === stemNorm
+      ) {
+        return mod;
       }
     }
   }
 
-  return best?.mod ?? null;
+  return null;
 }
 
 /**
@@ -350,6 +340,30 @@ export function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const rem = seconds % 60;
   return rem === 0 ? `${mins}m` : `${mins}m ${rem}s`;
+}
+
+const WIN32_EXIT_LABELS: Record<number, string> = {
+  0xc0000005: "Access Violation",
+  0xc000007b: "Invalid Image Format",
+  0xc0000135: "DLL Not Found",
+  0xc0000142: "DLL Init Failed",
+  0xc0000409: "Stack Buffer Overrun",
+  0x80000003: "Breakpoint",
+  0xc00000fd: "Stack Overflow"
+};
+
+export function isAccessViolationExitCode(code: number | null | undefined): boolean {
+  if (code === null || code === undefined) return false;
+  return code >>> 0 === 0xc0000005;
+}
+
+export function formatWin32ExitCode(code: number | null | undefined): string {
+  if (code === null || code === undefined) return "";
+  if (code >= 0 && code < 256) return `${code}`;
+  const unsigned = code >>> 0;
+  const hex = `0x${unsigned.toString(16).toUpperCase().padStart(8, "0")}`;
+  const label = WIN32_EXIT_LABELS[unsigned];
+  return label ? `${code} (${hex} · ${label})` : `${code} (${hex})`;
 }
 
 export function formatShortSha(sha256: string): string {

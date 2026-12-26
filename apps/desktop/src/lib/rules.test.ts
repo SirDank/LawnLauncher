@@ -9,11 +9,15 @@ import {
   collectAutoSetupAssetIds,
   computeModFilterCounts,
   countPendingModSyncs,
+  defaultProfileIdForMode,
   filterAndSortMods,
   formatCategoryLabel,
   formatDuration,
   formatShortSha,
+  formatWin32ExitCode,
   getExternalSourceLabel,
+  isAccessViolationExitCode,
+  isBuiltinProfileId,
   isExternalHeavyMod,
   LAWN_GREEN_ACCENT,
   matchCuratedModByFilename,
@@ -81,20 +85,22 @@ test("filterAndSortMods puts enabled mods in load_order ahead of disabled mods",
   assert.equal(getExternalSourceLabel(bloomRows[0].mod.external_url), "Nexus Mods");
 });
 
-test("matchCuratedModByFilename matches Nexus and GameBanana archives into curated cards", () => {
+test("matchCuratedModByFilename matches only exact canonical or legacy filenames", () => {
   const boot = mockBackend.getBootstrap();
-  assert.equal(
-    matchCuratedModByFilename("Fresh-Bloom Remastered-13-1-0-4-1710000000.zip", boot.mods)?.id,
-    "fresh-bloom"
-  );
+  assert.equal(matchCuratedModByFilename("FreshBloom.zip", boot.mods)?.id, "fresh-bloom");
   assert.equal(
     matchCuratedModByFilename("GW1_fasterloadingtimes.fbmod", boot.mods)?.id,
     "gw1-faster-loading"
   );
   assert.equal(
-    matchCuratedModByFilename("pvz-gw1-graveyard-ops-v1.1.7z", boot.mods)?.id,
+    matchCuratedModByFilename("pvz-gw1-graveyard-ops-v1.1.fbmod", boot.mods)?.id,
     "pvz-gw1-graveyard-ops"
   );
+  assert.equal(
+    matchCuratedModByFilename("Fresh-Bloom Remastered-13-1-0-4-1710000000.zip", boot.mods),
+    null
+  );
+  assert.equal(matchCuratedModByFilename("UnlockAll.fbmod", boot.mods), null);
   assert.equal(matchCuratedModByFilename("CompletelyCustomCommunityMod.fbmod", boot.mods), null);
 });
 
@@ -600,4 +606,102 @@ test("mods-manifest.json maintains 87 curated mods, symmetric conflicts, and com
 test("mockBackend reports v1.0.3 app version", () => {
   const boot = mockBackend.getBootstrap();
   assert.equal(boot.app_version, "1.0.3");
+});
+
+test("formatWin32ExitCode and isAccessViolationExitCode decode NTSTATUS crash codes", () => {
+  assert.equal(isAccessViolationExitCode(-1073741819), true);
+  assert.equal(isAccessViolationExitCode(0xc0000005), true);
+  assert.equal(isAccessViolationExitCode(0), false);
+  const decoded = formatWin32ExitCode(-1073741819);
+  assert.ok(decoded.includes("0xC0000005"));
+  assert.ok(decoded.includes("Access Violation"));
+  assert.equal(formatWin32ExitCode(0), "0");
+});
+
+test("isBuiltinProfileId and defaultProfileIdForMode protect built-in presets", () => {
+  assert.equal(isBuiltinProfileId("official-safe"), true);
+  assert.equal(isBuiltinProfileId("private"), true);
+  assert.equal(isBuiltinProfileId("custom-night-ops"), false);
+  assert.equal(defaultProfileIdForMode("official_ea"), "official-safe");
+  assert.equal(defaultProfileIdForMode("offline_ai"), "private");
+  assert.equal(defaultProfileIdForMode("gardengate"), "private");
+  assert.equal(defaultProfileIdForMode("cypress"), "private");
+});
+
+test("mockBackend supports custom preset CRUD, mode assignment, and safe delete fallback", () => {
+  assert.throws(() => mockBackend.renameProfile("official-safe", "Nope"));
+  assert.throws(() => mockBackend.deleteProfile("private"));
+
+  const created = mockBackend.createProfile("Night Ops", "Evening test preset");
+  assert.equal(isBuiltinProfileId(created.id), false);
+  assert.equal(created.name, "Night Ops");
+
+  const dup = mockBackend.duplicateProfile("private", "Private Copy");
+  assert.equal(dup.mods.filter((m) => m.enabled).length, 29);
+
+  const renamed = mockBackend.renameProfile(created.id, "Night Ops v2", "Updated");
+  assert.equal(renamed.name, "Night Ops v2");
+
+  const bound = mockBackend.setModeAndProfile("gardengate", created.id);
+  assert.equal(bound.mode_profiles.map.gardengate, created.id);
+
+  const afterDelete = mockBackend.deleteProfile(created.id);
+  assert.equal(afterDelete.mode_profiles.map.gardengate, "private");
+
+  mockBackend.deleteProfile(dup.id);
+  const boot = mockBackend.getBootstrap();
+  assert.deepEqual(
+    boot.profiles.map((p) => p.id),
+    ["official-safe", "private"]
+  );
+});
+
+test("mockBackend.uninstallMod deletes local rows and only uninstalls curated files", async () => {
+  const localFile = new File(["FROSTY"], "UnlockAll.fbmod");
+  const [imported] = await mockBackend.importLocalFile(localFile);
+  assert.equal(imported.local_import, true);
+  mockBackend.toggleProfileMod("private", imported.id, true);
+
+  const localResult = mockBackend.uninstallMod(imported.id);
+  assert.equal(localResult.deleted_row, true);
+  const afterLocal = mockBackend.getBootstrap();
+  assert.equal(
+    afterLocal.mods.some((m) => m.id === imported.id),
+    false
+  );
+  assert.equal(
+    afterLocal.profiles.some((p) => p.mods.some((e) => e.mod_id === imported.id)),
+    false
+  );
+
+  const curatedResult = mockBackend.uninstallMod("gw1-faster-loading");
+  assert.equal(curatedResult.deleted_row, false);
+  const afterCurated = mockBackend.getBootstrap();
+  const curated = afterCurated.mods.find((m) => m.id === "gw1-faster-loading");
+  assert.ok(curated);
+  assert.equal(curated.installed, false);
+  assert.equal(curated.update_available, false);
+  assert.equal(
+    afterCurated.profiles.some((p) =>
+      p.mods.some((e) => e.mod_id === "gw1-faster-loading" && e.enabled)
+    ),
+    false
+  );
+
+  // Restore curated state so subsequent inspections stay clean
+  await mockBackend.downloadAsset("gw1-faster-loading", () => {});
+  mockBackend.resetProfileModsToDefaults("private");
+  mockBackend.resetProfileModsToDefaults("official-safe");
+});
+
+test("mockBackend exposes gardengate.log and defaults direct_proxy_mode to false", () => {
+  const boot = mockBackend.getBootstrap();
+  assert.equal(boot.config.gardengate.direct_proxy_mode, false);
+  assert.equal(boot.config.cypress.direct_proxy_mode, false);
+  const diag = mockBackend.getDiagnostics();
+  assert.ok(
+    diag.checks.some((c) => c.id === "vcpp_x64" && c.detail.includes("vcruntime140_1.dll"))
+  );
+  const log = mockBackend.getLogTail("gardengate.log");
+  assert.equal(typeof log, "string");
 });

@@ -14,6 +14,7 @@
   import DiagnosticsView from "./components/DiagnosticsView.svelte";
   import FirstRunBanner from "./components/FirstRunBanner.svelte";
   import GuardrailModal from "./components/GuardrailModal.svelte";
+  import ModActionModals from "./components/ModActionModals.svelte";
   import ModsView from "./components/ModsView.svelte";
   import PlayView from "./components/PlayView.svelte";
   import SettingsView from "./components/SettingsView.svelte";
@@ -291,6 +292,7 @@
 </div>
 
 <GuardrailModal />
+<ModActionModals />
 
 <!-- Bottom-Right Toast Notification -->
 {#if launcher.toast}

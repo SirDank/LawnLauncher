@@ -33,13 +33,13 @@ sha2 = "0.10"
 tempfile = "3.14"
 thiserror = "2.0"
 time = { version = "0.3", features = ["formatting"] }
-tokio = { version = "1.43", features = ["full"] }
+tokio = { version = "1.54.2", features = ["full"] }
 toml = "0.8"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt"] }
 uuid = { version = "1.11", features = ["v4", "serde"] }
 walkdir = "2.5"
-zip = { version = "9.9", default-features = false, features = ["deflate"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
 
 [profile.release]
 opt-level = "s"

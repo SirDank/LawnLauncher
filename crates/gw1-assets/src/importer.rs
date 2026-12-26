@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{AssetsError, Result};
+use crate::manifest::LEGACY_CORE_MOD_RENAMES;
 use gw1_core::db::StateStore;
-use gw1_core::models::{ModGuardrails, ModRecord, OFFICIAL_PROFILE_ID, PRIVATE_PROFILE_ID};
+use gw1_core::models::{ModGuardrails, ModRecord};
 use gw1_core::paths::PortablePaths;
 use gw1_fbmod::{inspect_fbmod_file, FbmodMetadata};
 use std::collections::HashSet;
@@ -114,9 +115,9 @@ pub fn extract_and_inspect_mod_source(
     Ok(inspected)
 }
 
-/// Commits extracted `.fbmod` files into SQLite, automatically matching curated catalog entries
-/// (by SHA-256, canonical filename, or normalized title/ID) so Heavy/External mods fill their
-/// curated card cleanly instead of creating duplicate `local-...` rows.
+/// Commits extracted `.fbmod` files into SQLite, matching curated catalog entries strictly by
+/// exact SHA-256 digest or exact normalized canonical filename (including legacy renames) so
+/// similarly named custom local mods never overwrite curated cards.
 pub fn commit_inspected_mods(
     paths: &PortablePaths,
     store: &StateStore,
@@ -153,8 +154,7 @@ pub fn commit_inspected_mods(
                 updated.touched_assets = item.metadata.touched_assets;
             }
             store.upsert_mod(&updated)?;
-            let _ = store.clear_build_fingerprint(OFFICIAL_PROFILE_ID);
-            let _ = store.clear_build_fingerprint(PRIVATE_PROFILE_ID);
+            let _ = store.clear_build_fingerprints_for_mod(&updated.id);
             imported.push(updated);
             continue;
         }
@@ -320,51 +320,50 @@ pub fn scan_downloads_for_curated_mods(
     Ok(matched_records)
 }
 
-fn normalize_key(input: &str) -> String {
-    input
-        .chars()
+fn normalize_stem_key(stem: &str) -> String {
+    stem.chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase())
         .collect()
 }
 
-fn strip_version_suffix(key: &str) -> &str {
-    // Strip trailing version tokens like "v10f", "v11", "v3" when comparing base mod slugs
-    if let Some(pos) = key.rfind('v') {
-        let tail = &key[pos + 1..];
-        if !tail.is_empty() && tail.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-            return &key[..pos];
-        }
-    }
-    key
-}
-
-fn filename_looks_like_curated(candidate_stem: &str, curated: &ModRecord) -> bool {
-    let cand_key = normalize_key(candidate_stem);
-    if cand_key.len() < 4 {
-        return false;
-    }
-    let cand_base = strip_version_suffix(&cand_key);
-
-    let target_stem = Path::new(&curated.source_relpath)
+fn canonical_stem_keys(curated: &ModRecord) -> Vec<String> {
+    let target_filename = Path::new(&curated.source_relpath)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    let target_stem = Path::new(target_filename)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let keys = [
-        normalize_key(target_stem),
-        normalize_key(&curated.name),
-        normalize_key(&curated.id),
-    ];
-
-    keys.iter().any(|k| {
-        if k.len() < 4 {
-            return false;
+    let mut keys = Vec::new();
+    let canonical = normalize_stem_key(target_stem);
+    if !canonical.is_empty() {
+        keys.push(canonical);
+    }
+    for (legacy_name, static_name) in LEGACY_CORE_MOD_RENAMES {
+        if static_name.eq_ignore_ascii_case(target_filename) {
+            let legacy_stem = Path::new(legacy_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("");
+            let legacy_key = normalize_stem_key(legacy_stem);
+            if !legacy_key.is_empty() && !keys.contains(&legacy_key) {
+                keys.push(legacy_key);
+            }
         }
-        let k_base = strip_version_suffix(k);
-        cand_key == *k
-            || (k_base.len() >= 5 && (cand_key.contains(k_base) || k_base.contains(cand_base)))
-            || (cand_base.len() >= 6 && k.contains(cand_base))
-    })
+    }
+    keys
+}
+
+fn filename_looks_like_curated(candidate_stem: &str, curated: &ModRecord) -> bool {
+    let cand_key = normalize_stem_key(candidate_stem);
+    if cand_key.is_empty() {
+        return false;
+    }
+    canonical_stem_keys(curated)
+        .iter()
+        .any(|k| *k == cand_key)
 }
 
 fn match_curated_mod<'a>(
@@ -380,28 +379,15 @@ fn match_curated_mod<'a>(
         return Some(m);
     }
 
-    // 2. Exact normalized filename stem match against canonical install_relpath
+    // 2. Exact normalized filename stem match against canonical install_relpath (or legacy rename)
     let item_stem = Path::new(&item.original_filename)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let item_stem_key = normalize_key(item_stem);
-    if let Some(m) = curated_mods.iter().copied().find(|c| {
-        let rel_stem = Path::new(&c.source_relpath)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("");
-        !item_stem_key.is_empty() && normalize_key(rel_stem) == item_stem_key
-    }) {
-        return Some(m);
-    }
-
-    // 3. Normalized title or base-slug match (e.g. "FreshBloom" or "GW1 Faster Loading Times")
-    let title_key = normalize_key(&item.metadata.title);
-    curated_mods.iter().copied().find(|c| {
-        filename_looks_like_curated(item_stem, c)
-            || (!title_key.is_empty() && filename_looks_like_curated(&item.metadata.title, c))
-    })
+    curated_mods
+        .iter()
+        .copied()
+        .find(|c| filename_looks_like_curated(item_stem, c))
 }
 
 fn is_windows_reserved_stem(stem: &str) -> bool {
@@ -723,8 +709,8 @@ mod tests {
         let downloads = dir.path().join("Downloads");
         fs::create_dir_all(&downloads).unwrap();
 
-        // Simulate a Nexus Mods ZIP download for Fresh-Bloom Remastered + an unrelated ZIP
-        let nexus_zip = downloads.join("Fresh-Bloom-Remastered-13-1-0-4.zip");
+        // Simulate a Downloads ZIP archive whose exact canonical filename matches FreshBloom.fbmod
+        let nexus_zip = downloads.join("FreshBloom.zip");
         let fbmod_bytes = build_synthetic_fbmod(
             5,
             GW1_GAME_PROFILE,
@@ -759,6 +745,118 @@ mod tests {
         let all_mods = store.list_mods().unwrap();
         assert_eq!(all_mods.len(), 1);
         assert!(all_mods[0].installed);
+    }
+
+    #[test]
+    fn does_not_overwrite_curated_mod_on_similar_name_or_title() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("portable"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+
+        store
+            .upsert_mod(&ModRecord {
+                id: "unlock-all-achievements".into(),
+                name: "Unlock All Achievements".into(),
+                version: "1.0".into(),
+                tier: "core".into(),
+                category: "utility".into(),
+                format: "fbmod".into(),
+                fbmod_version: Some(5),
+                source_relpath: "mods/core/unlock-all-achievements.fbmod".into(),
+                size_bytes: 12000,
+                sha256: "a".repeat(64),
+                download_policy: "auto_on_setup".into(),
+                installed: true,
+                update_available: false,
+                local_import: false,
+                opt_in_mutator: false,
+                description: "Curated achievement unlocker".into(),
+                external_url: None,
+                guardrails: ModGuardrails::default(),
+                touched_assets: vec![],
+            })
+            .unwrap();
+
+        let custom_fbmod = dir.path().join("UnlockAll.fbmod");
+        let bytes = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "Unlock All",
+            "Creator",
+            "Utility",
+            "1.0",
+            "Custom unlock all mod",
+            Some(""),
+            &["levels/custom/unlock.ebx"],
+        );
+        fs::write(&custom_fbmod, bytes).unwrap();
+
+        let imported = import_local_mod(&paths, &store, &custom_fbmod).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert!(imported[0].local_import);
+        assert_eq!(imported[0].name, "Unlock All");
+        assert!(imported[0].id.starts_with("local-unlockall-"));
+        assert!(paths.mods_local_dir.join("UnlockAll.fbmod").is_file());
+
+        let all_mods = store.list_mods().unwrap();
+        assert_eq!(all_mods.len(), 2);
+        let curated = all_mods
+            .iter()
+            .find(|m| m.id == "unlock-all-achievements")
+            .unwrap();
+        assert_eq!(curated.sha256, "a".repeat(64));
+        assert!(!curated.update_available);
+    }
+
+    #[test]
+    fn matches_exact_legacy_core_filename_rename() {
+        let dir = tempdir().unwrap();
+        let paths = PortablePaths::from_root(dir.path().join("portable"));
+        paths.ensure_layout().unwrap();
+        let store = StateStore::open_in_memory().unwrap();
+        store
+            .upsert_mod(&ModRecord {
+                id: "gw2-abilities-in-gw1".into(),
+                name: "GW2 Abilities in GW1".into(),
+                version: "3.0".into(),
+                tier: "core".into(),
+                category: "gameplay".into(),
+                format: "fbmod".into(),
+                fbmod_version: Some(5),
+                source_relpath: "mods/core/gw2-abilities-in-gw1.fbmod".into(),
+                size_bytes: 50000,
+                sha256: "b".repeat(64),
+                download_policy: "manual".into(),
+                installed: false,
+                update_available: false,
+                local_import: false,
+                opt_in_mutator: false,
+                description: "Legacy rename fixture".into(),
+                external_url: None,
+                guardrails: ModGuardrails::default(),
+                touched_assets: vec![],
+            })
+            .unwrap();
+
+        let legacy_file = dir.path().join("gw2-abilities-in-gw1-v3.fbmod");
+        let bytes = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "GW2 Abilities",
+            "Author",
+            "Gameplay",
+            "3.0",
+            "Legacy",
+            Some(""),
+            &["levels/gw2/abilities.ebx"],
+        );
+        fs::write(&legacy_file, bytes).unwrap();
+
+        let imported = import_local_mod(&paths, &store, &legacy_file).unwrap();
+        assert_eq!(imported.len(), 1);
+        assert_eq!(imported[0].id, "gw2-abilities-in-gw1");
+        assert!(!imported[0].local_import);
     }
 
     #[test]

@@ -2,8 +2,11 @@ import {
   applyAppUpdate,
   autoSortProfileMods as autoSortProfileModsIpc,
   checkAppUpdate,
+  createProfile as createProfileIpc,
+  deleteProfile as deleteProfileIpc,
   dismissLastSessionOutcome,
   downloadManifestAsset,
+  duplicateProfile as duplicateProfileIpc,
   evaluateLaunchGuardrails,
   exportDiagnosticsArchive,
   getBootstrapState,
@@ -17,6 +20,7 @@ import {
   pickAndImportLocalMod,
   pickGw1Folder,
   refreshModManifest,
+  renameProfile as renameProfileIpc,
   reorderProfileMods,
   resetProfileModsToDefaults as resetProfileModsToDefaultsIpc,
   restartEaBackgroundServiceUac,
@@ -27,12 +31,15 @@ import {
   setModeAndProfile,
   startCypressServer as startCypressServerIpc,
   stopCypressServer as stopCypressServerIpc,
-  toggleProfileMod
+  toggleProfileMod,
+  uninstallMod as uninstallModIpc
 } from "./ipc";
 import { ConfigSaveQueue } from "./configQueue";
 import {
   collectAutoSetupAssetIds,
   countPendingModSyncs,
+  defaultProfileIdForMode,
+  formatWin32ExitCode,
   getExternalSourceLabel,
   reorderEnabledModIds,
   resolveEffectiveAccent,
@@ -91,6 +98,13 @@ class LauncherStore {
   pendingGuardrails = $state<GuardrailFinding[] | null>(null);
   pendingLaunchRole = $state<ServerRole | null>(null);
   pendingMutatorConfirm = $state<ModRecord | null>(null);
+  pendingUninstallMod = $state<ModRecord | null>(null);
+  pendingPresetModal = $state<{
+    mode: "create" | "duplicate" | "rename" | "delete";
+    profile?: ModProfile;
+  } | null>(null);
+  uninstallingMod = $state(false);
+  savingPreset = $state(false);
   updateCheck = $state<AppUpdateCheck | null>(null);
   checkingUpdate = $state(false);
   updatingApp = $state(false);
@@ -142,9 +156,18 @@ class LauncherStore {
   activeMode = $derived<LaunchMode>(this.bootstrap?.config.active_mode ?? "offline_ai");
 
   activeProfileId = $derived<string>(
-    this.bootstrap
-      ? (this.bootstrap.config.mode_profiles.map[this.bootstrap.config.active_mode] ?? "private")
-      : "private"
+    (() => {
+      if (!this.bootstrap) return "private";
+      const mode = this.bootstrap.config.active_mode;
+      const bound = this.bootstrap.config.mode_profiles.map[mode];
+      if (bound && this.bootstrap.profiles.some((p) => p.id === bound)) {
+        return bound;
+      }
+      const fallback = defaultProfileIdForMode(mode);
+      return this.bootstrap.profiles.some((p) => p.id === fallback)
+        ? fallback
+        : (this.bootstrap.profiles[0]?.id ?? "private");
+    })()
   );
 
   activeProfile = $derived<ModProfile | null>(
@@ -415,6 +438,146 @@ class LauncherStore {
       this.editingProfileId = this.activeProfileId;
     } catch (err) {
       this.notify("error", `Failed to switch mode: ${String(err)}`);
+    }
+  }
+
+  async bindPresetToActiveMode(profileId: string) {
+    if (!this.bootstrap) return;
+    try {
+      await this.configQueue.flush();
+      await setModeAndProfile(this.activeMode, profileId);
+      this.bootstrap = await getBootstrapState();
+      this.editingProfileId = this.activeProfileId;
+      const chosen = this.bootstrap.profiles.find((p) => p.id === profileId);
+      this.notify(
+        "info",
+        `Assigned preset "${chosen?.name ?? profileId}" to ${this.formatMode(this.activeMode)}.`
+      );
+    } catch (err) {
+      this.notify("error", `Failed to switch mode preset: ${String(err)}`);
+    }
+  }
+
+  openCreatePreset() {
+    this.pendingPresetModal = { mode: "create" };
+  }
+
+  openDuplicatePreset(profile: ModProfile) {
+    this.pendingPresetModal = { mode: "duplicate", profile };
+  }
+
+  openRenamePreset(profile: ModProfile) {
+    this.pendingPresetModal = { mode: "rename", profile };
+  }
+
+  openDeletePreset(profile: ModProfile) {
+    this.pendingPresetModal = { mode: "delete", profile };
+  }
+
+  closePresetModal() {
+    if (this.savingPreset) return;
+    this.pendingPresetModal = null;
+  }
+
+  async createPreset(name: string, description = ""): Promise<boolean> {
+    if (this.savingPreset) return false;
+    this.savingPreset = true;
+    try {
+      const created = await createProfileIpc(name, description);
+      this.bootstrap = await getBootstrapState();
+      this.editingProfileId = created.id;
+      this.pendingPresetModal = null;
+      this.notify("success", `Created preset "${created.name}".`);
+      return true;
+    } catch (err) {
+      this.notify("error", `Failed to create preset: ${String(err)}`);
+      return false;
+    } finally {
+      this.savingPreset = false;
+    }
+  }
+
+  async duplicatePreset(sourceId: string, newName: string): Promise<boolean> {
+    if (this.savingPreset) return false;
+    this.savingPreset = true;
+    try {
+      const created = await duplicateProfileIpc(sourceId, newName);
+      this.bootstrap = await getBootstrapState();
+      this.editingProfileId = created.id;
+      this.pendingPresetModal = null;
+      this.notify("success", `Duplicated preset into "${created.name}".`);
+      return true;
+    } catch (err) {
+      this.notify("error", `Failed to duplicate preset: ${String(err)}`);
+      return false;
+    } finally {
+      this.savingPreset = false;
+    }
+  }
+
+  async renamePreset(profileId: string, newName: string, description?: string): Promise<boolean> {
+    if (this.savingPreset) return false;
+    this.savingPreset = true;
+    try {
+      const updated = await renameProfileIpc(profileId, newName, description);
+      this.replaceProfile(updated);
+      this.pendingPresetModal = null;
+      this.notify("success", `Updated preset "${updated.name}".`);
+      return true;
+    } catch (err) {
+      this.notify("error", `Failed to rename preset: ${String(err)}`);
+      return false;
+    } finally {
+      this.savingPreset = false;
+    }
+  }
+
+  async deletePreset(profileId: string): Promise<boolean> {
+    if (this.savingPreset) return false;
+    this.savingPreset = true;
+    try {
+      await deleteProfileIpc(profileId);
+      this.bootstrap = await getBootstrapState();
+      this.editingProfileId = this.activeProfileId;
+      this.pendingPresetModal = null;
+      this.notify("info", "Deleted custom preset and updated any linked modes.");
+      return true;
+    } catch (err) {
+      this.notify("error", `Failed to delete preset: ${String(err)}`);
+      return false;
+    } finally {
+      this.savingPreset = false;
+    }
+  }
+
+  requestUninstallMod(mod: ModRecord) {
+    this.pendingUninstallMod = mod;
+  }
+
+  cancelUninstallMod() {
+    if (this.uninstallingMod) return;
+    this.pendingUninstallMod = null;
+  }
+
+  async confirmUninstallMod() {
+    const target = this.pendingUninstallMod;
+    if (!target || this.uninstallingMod) return;
+    this.uninstallingMod = true;
+    try {
+      const result = await uninstallModIpc(target.id);
+      this.bootstrap = await getBootstrapState();
+      this.logContent = await getLogTail(this.selectedLog);
+      this.pendingUninstallMod = null;
+      this.notify(
+        "info",
+        result.deleted_row
+          ? `Removed local mod "${target.name}" and deleted its file.`
+          : `Uninstalled "${target.name}" and disabled it across all presets.`
+      );
+    } catch (err) {
+      this.notify("error", `Failed to uninstall ${target.name}: ${String(err)}`);
+    } finally {
+      this.uninstallingMod = false;
     }
   }
 
@@ -745,6 +908,21 @@ class LauncherStore {
     await this.requestLaunch("host");
   }
 
+  async retryGardenGateDirect() {
+    if (!this.bootstrap || this.launching) return;
+    this.updateConfig({
+      active_mode: "gardengate",
+      gardengate: {
+        ...this.bootstrap.config.gardengate,
+        direct_proxy_mode: true
+      }
+    });
+    await this.configQueue.flush();
+    await this.dismissSessionBanner();
+    this.notify("info", "Enabled Direct GardenGate compatibility mode. Relaunching...");
+    await this.requestLaunch(this.bootstrap.config.gardengate.role === "host" ? "host" : null);
+  }
+
   async requestLaunch(roleOverride?: ServerRole | null) {
     if (!this.bootstrap || !this.activeProfile || this.launching) return;
 
@@ -850,13 +1028,21 @@ class LauncherStore {
       this.lastSessionOutcome = outcome;
       await this.refreshAfterLaunchOutcome(outcome);
 
+      const abnormalExit =
+        outcome.exit_code !== null && outcome.exit_code !== 0 && !outcome.qualified_for_lkg;
       this.notify(
-        outcome.proxy_status && !outcome.proxy_status.ok ? "warning" : "success",
+        outcome.proxy_status && !outcome.proxy_status.ok
+          ? "warning"
+          : abnormalExit
+            ? "warning"
+            : "success",
         outcome.proxy_status && !outcome.proxy_status.ok
           ? `GW1 exited, but proxy reported DLL failure(s): ${outcome.proxy_status.failures.map((f) => f.id).join(", ")}`
-          : outcome.qualified_for_lkg
-            ? `GW1 exited cleanly (${outcome.duration_secs}s). Recorded Last-Known-Good profile snapshot.`
-            : `GW1 launch sequence completed (${this.formatMode(this.activeMode)}).`
+          : abnormalExit
+            ? `GW1 exited early (${outcome.duration_secs}s, code ${formatWin32ExitCode(outcome.exit_code)}).`
+            : outcome.qualified_for_lkg
+              ? `GW1 exited cleanly (${outcome.duration_secs}s). Recorded Last-Known-Good profile snapshot.`
+              : `GW1 launch sequence completed (${this.formatMode(this.activeMode)}).`
       );
     } catch (err) {
       this.notify("error", `Launch failed: ${String(err)}`);

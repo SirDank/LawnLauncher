@@ -103,7 +103,7 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
             CheckStatus::Error
         },
         detail: if discovery.vcpp_x64_ok {
-            "vcruntime140.dll and msvcp140.dll present in System32.".into()
+            "vcruntime140.dll, vcruntime140_1.dll, and msvcp140.dll present in System32.".into()
         } else {
             format!(
                 "Missing {} — install Microsoft VC++ 2015-2022 x64 Redistributable to prevent server DLL crashes.",
@@ -257,9 +257,11 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
 pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) -> String {
     const MAX_TAIL_BYTES: u64 = 64 * 1024;
     let safe_name = match log_name {
-        "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log" | "cypress-server.log" => {
-            log_name
-        }
+        "lawnlauncher.log"
+        | "frosty-worker.log"
+        | "dinput8-proxy.log"
+        | "gardengate.log"
+        | "cypress-server.log" => log_name,
         _ => "lawnlauncher.log",
     };
     let path = paths.logs_dir.join(safe_name);
@@ -321,12 +323,15 @@ pub fn export_diagnostics_zip(
         "lawnlauncher.log",
         "frosty-worker.log",
         "dinput8-proxy.log",
+        "gardengate.log",
         "cypress-server.log",
         PROXY_STATUS_FILENAME,
     ] {
         let log_path = paths.logs_dir.join(log_name);
         if log_path.is_file() {
-            let content = fs::read_to_string(&log_path).unwrap_or_default();
+            let content = fs::read(&log_path)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
             let redacted = redact_sensitive(&content, &secrets);
             zip.start_file(format!("logs/{log_name}"), options)?;
             zip.write_all(redacted.as_bytes())?;
@@ -469,5 +474,47 @@ mod tests {
         assert!(redacted.contains(r#""session_id":"ll-1""#));
         assert!(!redacted.contains(r"\io\"));
         assert!(redacted.contains(r"\<redacted>\"));
+    }
+
+    #[test]
+    fn reads_and_exports_gardengate_log() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = PortablePaths::from_root(tmp.path().join("app"));
+        paths.ensure_layout().unwrap();
+        fs::write(
+            paths.logs_dir.join("gardengate.log"),
+            "[GardenGate] hooked dinput8.dll\n",
+        )
+        .unwrap();
+        let tail = read_tail_log(&paths, "gardengate.log", 20);
+        assert!(tail.contains("hooked dinput8.dll"));
+
+        let zip_path = tmp.path().join("diag.zip");
+        export_diagnostics_zip(&paths, &AppConfig::default(), &zip_path).unwrap();
+        let file = File::open(&zip_path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        assert!(archive.by_name("logs/gardengate.log").is_ok());
+    }
+
+    #[test]
+    fn exports_non_utf8_gardengate_log_lossily() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = PortablePaths::from_root(tmp.path().join("app"));
+        paths.ensure_layout().unwrap();
+        fs::write(
+            paths.logs_dir.join("gardengate.log"),
+            b"[GardenGate] \xff\xfe invalid utf8 ok\n",
+        )
+        .unwrap();
+
+        let zip_path = tmp.path().join("diag-lossy.zip");
+        export_diagnostics_zip(&paths, &AppConfig::default(), &zip_path).unwrap();
+        let file = File::open(&zip_path).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut entry = archive.by_name("logs/gardengate.log").unwrap();
+        let mut exported = String::new();
+        std::io::Read::read_to_string(&mut entry, &mut exported).unwrap();
+        assert!(exported.contains("[GardenGate]"));
+        assert!(exported.contains("invalid utf8 ok"));
     }
 }

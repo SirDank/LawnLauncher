@@ -28,6 +28,7 @@
     { id: "lawnlauncher.log", label: "lawnlauncher.log" },
     { id: "frosty-worker.log", label: "frosty-worker.log" },
     { id: "dinput8-proxy.log", label: "dinput8-proxy.log" },
+    { id: "gardengate.log", label: "gardengate.log" },
     { id: "cypress-server.log", label: "cypress-server.log" }
   ];
 

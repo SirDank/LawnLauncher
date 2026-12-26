@@ -61,9 +61,20 @@
           </dd>
         </div>
         <div class="flex items-center justify-between gap-3">
-          <dt class="text-[var(--fg-secondary)]">Preset</dt>
-          <dd class="truncate font-medium text-[var(--fg-primary)]">
-            {launcher.activeProfile?.name ?? "None"}
+          <dt class="shrink-0 text-[var(--fg-secondary)]">
+            <label for="summary-preset-select">Preset</label>
+          </dt>
+          <dd class="min-w-0 max-w-[180px] flex-1 text-right">
+            <select
+              id="summary-preset-select"
+              value={launcher.activeProfileId}
+              onchange={(e) => launcher.bindPresetToActiveMode(e.currentTarget.value)}
+              class="fluent-select w-full px-2 py-1 text-[12px] font-medium"
+            >
+              {#each launcher.bootstrap.profiles as profile (profile.id)}
+                <option value={profile.id}>{profile.name}</option>
+              {/each}
+            </select>
           </dd>
         </div>
         <div class="flex items-center justify-between gap-3">
