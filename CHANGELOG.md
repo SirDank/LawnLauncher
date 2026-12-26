@@ -2,6 +2,15 @@
 
 All notable changes to **LawnLauncher** are documented in this file.
 
+## [1.0.4] - 2026-12-26
+
+### Mod Management, Custom Presets, GardenGate Crash Fixes & Maintenance
+- **Exact-Only Local Mod Matching & Collision-Safe Imports (Issue #16)**: Local `.fbmod` / archive imports match curated catalog cards strictly by exact SHA-256 or exact canonical/legacy filename stem (`LEGACY_CORE_MOD_RENAMES`), preventing similarly named custom mods (such as a personal `UnlockAll.fbmod`) from overwriting curated entries, and stage updated local mods with colliding filenames cleanly to `<stem>_<sha8>.fbmod`.
+- **Mod Uninstall / Remove (Issue #16)**: Added validated file removal (`uninstall_mod`) with a focus-managed confirmation dialog; curated mods keep their catalog row (`installed = false`, disabled across presets) while local imports remove both the file (when present) and SQLite row and invalidate cached `ModData` fingerprints.
+- **Custom Frosty-Style Presets (Issue #16)**: Added create, duplicate, rename, delete, and per-mode assignment for custom presets alongside the protected built-in **Official** (`official-safe`) and **Private** (`private`) presets, falling back safely to built-in defaults if a bound custom preset is removed.
+- **GardenGate `0xC0000005` Hardening & Diagnostics**: Removed `THREAD_PRIORITY_HIGHEST` and added a re-entrancy guard in `gw1-dinput8-proxy`, added **Direct GardenGate mode** (`direct_proxy_mode`) to stage `GardenGate_GW1.dll` directly as `dinput8.dll` with a one-click **Retry Direct GardenGate** recovery action (preserving `Host & Play` vs `Join` role) on early access-violation exits, captured `<GameDir>\GardenGate.log` into `data/logs/gardengate.log` (tabbed and exported in diagnostics), checked `vcruntime140_1.dll` in the VC++ check, and decoded NTSTATUS crash codes (`-1073741819` -> `0xC0000005 Access Violation`).
+- **Dependency & Workflow Maintenance (PRs #17–#29)**: Updated bundled `GardenGate_GW1.dll` to upstream `1.2.4` (`46fad5c`), bumped `tauri-build` (`2.8.1`), `tauri` (`2.13.1`), `tokio` (`1.55.0`), `tracing` (`0.1.45`), `tracing-subscriber` (`0.3.24`), `zip` (`9.10.1`), `svelte` (`5.61.1`), `@lucide/svelte` (`1.94.0`), `eslint` (`10.17.0`), `tsx` (`4.23.16`), `typescript-eslint` (`8.76.0`), `prettier` (`3.10.3`), and `svelte-check` (`4.8.1`), aligned workspace/lockfile versions to `1.0.4`, and switched Dependabot schedules to `monthly`.
+
 ## [1.0.3] - 2026-12-15
 
 ### Security & Stock Game Safety
@@ -21,14 +30,6 @@ All notable changes to **LawnLauncher** are documented in this file.
 ### Curated Mod Library & Manual Download Gating
 - **Expanded 87-Mod Curated Pack (`mod-assets`)**: Expanded [`mods-manifest.json`](mods-manifest.json) from 13 to 87 static-named `.fbmod` mods (`25` Official default-ON, `29` Private default-ON, and `55` `manual` default-OFF alternatives spanning UI overhauls, lighting presets, audio packs, FOV/camera tweaks, Ops mutators, and character conversions), backed by SHA-256 verification, complete `redistribution` metadata, and symmetric `conflicts_with` guardrails.
 - **Explicit Download Gating & Warm Launch Deduplication**: Prevented `auto_on_setup` / background sync from fetching `manual` mods until the user clicks **Download**, gated uninstalled `manual` opt-in mutators before opening confirmation dialogs (`resolveModToggleAction`), skipped redundant warm-launch SQLite queries when enabled mods are already synced, raised `MAX_BUNDLED_MOD_BYTES` to `750 MiB` (`579.2 MB` Jukebox support), updated Auto-Sort so `audio` and downstream UI/character overrides load after `Fresh-Bloom Remastered`, refined curated UI/log copy, and updated repository documentation.
-
-### Mod Management, Custom Presets, GardenGate Crash Fixes & Dependencies
-- **Exact-Only Local Mod Matching (Issue #16)**: Local `.fbmod` / archive imports now match curated catalog cards strictly by exact SHA-256 or exact canonical/legacy filename stem (`LEGACY_CORE_MOD_RENAMES`), preventing similarly named custom mods (such as a personal `UnlockAll.fbmod`) from overwriting curated entries.
-- **Mod Uninstall / Remove (Issue #16)**: Added validated file removal (`uninstall_mod`) with a focus-managed confirmation dialog; curated mods keep their catalog row (`installed = false`, disabled across presets) while local imports delete both the file and SQLite row and invalidate cached `ModData` fingerprints.
-- **Custom Frosty-Style Presets (Issue #16)**: Added create, duplicate, rename, delete, and per-mode assignment for custom presets alongside the protected built-in **Official** (`official-safe`) and **Private** (`private`) presets, falling back safely to built-in defaults if a bound custom preset is removed.
-- **GardenGate `0xC0000005` Hardening & Diagnostics**: Removed `THREAD_PRIORITY_HIGHEST` and added a re-entrancy guard in `gw1-dinput8-proxy`, added **Direct GardenGate mode** (`direct_proxy_mode`) to stage `GardenGate_GW1.dll` directly as `dinput8.dll` with a one-click **Retry Direct GardenGate** recovery action on early access-violation exits, captured `<GameDir>\GardenGate.log` into `data/logs/gardengate.log` (tabbed and exported in diagnostics), checked `vcruntime140_1.dll` in the VC++ check, and decoded NTSTATUS crash codes (`-1073741819` -> `0xC0000005 Access Violation`).
-- **Dependency Updates (PRs #17–#29)**: Bumped `tauri-build` (`2.8.1`), `tauri` (`2.13.1`), `tokio` (`1.54.2`), `tracing` (`0.1.45`), `tracing-subscriber` (`0.3.24`), `zip` (`9.10.0`), `svelte` (`5.61.1`), `@lucide/svelte` (`1.94.0`), `eslint` (`10.17.0`), `tsx` (`4.23.16`), `typescript-eslint` (`8.76.0`), `prettier` (`3.10.3`), and `svelte-check` (`4.8.1`). `Cargo.lock` should be refreshed on Windows/Cargo CI via `cargo update`.
-
 
 ## [1.0.2] - 2026-12-09
 

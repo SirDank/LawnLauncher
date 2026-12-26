@@ -25,19 +25,19 @@
     {
       "id": "gardengate-gw1",
       "name": "GardenGate GW1 Server DLL",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "license": "GPL-3.0",
-      "asset_filename": "GardenGate_GW1-1.2.3.dll",
+      "asset_filename": "GardenGate_GW1-1.2.4.dll",
       "install_relpath": "tools/GardenGate_GW1.dll",
-      "size_bytes": 427520,
-      "sha256": "8f1bdff893eef2ce23706f16bc5ea2d8c2e37b2768998cd0c5fdb61b1fa26842",
+      "size_bytes": 870912,
+      "sha256": "81a29b9c57afa6b03ee9ba4fdee67690c71a9f15756afddb4f3b08773b6a4da5",
       "download_policy": "bundled",
       "verification_status": "verified_upstream",
       "redistribution": {
-        "source": "https://github.com/nocss42/GardenGate/releases/tag/1.2.3",
+        "source": "https://github.com/nocss42/GardenGate/releases/tag/1.2.4",
         "permission_status": "open_source_gpl3",
-        "evidence_url": "https://github.com/nocss42/GardenGate/commit/fca8a98799321176b367dce0e4751476344e748e",
-        "notes": "Bundled from sidecars/tools/GardenGate_GW1.dll into portable tools/ (extracted from GardenGate.zip dinput8.dll, 427520 bytes) under GPL-3.0."
+        "evidence_url": "https://github.com/nocss42/GardenGate/commit/61c93a05dfe311cdb99a3a01a2bab6aec86257c7",
+        "notes": "Bundled from sidecars/tools/GardenGate_GW1.dll into portable tools/ (extracted from GardenGate.zip dinput8.dll, 870912 bytes) under GPL-3.0."
       }
     },
     {

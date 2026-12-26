@@ -296,7 +296,7 @@ function clone<T>(val: T): T {
 }
 
 class MockBackend {
-  private appVersion = "1.0.3";
+  private appVersion = "1.0.4";
   private dinputStaged = false;
   private gameDataDirClean = true;
   private lastSessionOutcome: LaunchSessionOutcome | null = null;
@@ -1167,12 +1167,12 @@ class MockBackend {
     await delay(250);
     return {
       current_version: this.appVersion,
-      latest_version: this.appVersion === "1.0.3" ? "v1.0.4" : `v${this.appVersion}`,
-      update_available: this.appVersion === "1.0.3",
+      latest_version: this.appVersion === "1.0.4" ? "v1.0.5" : `v${this.appVersion}`,
+      update_available: this.appVersion === "1.0.4",
       zip_url:
-        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.4/lawnlauncher-v1.0.4-win64-portable.zip",
+        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.5/lawnlauncher-v1.0.5-win64-portable.zip",
       sha256sums_url:
-        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.4/SHA256SUMS.txt",
+        "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.5/SHA256SUMS.txt",
       release_notes:
         "App-only portable update verifying SHA256SUMS.txt while preserving mods/, profiles/, and data/."
     };
@@ -1180,10 +1180,10 @@ class MockBackend {
 
   async applyMockAppUpdate(): Promise<string> {
     await delay(400);
-    this.appVersion = "1.0.4";
+    this.appVersion = "1.0.5";
     this.appendLog(
       "lawnlauncher.log",
-      "Applied atomic app-only update to v1.0.4 (preserved data/, profiles/, mods/)."
+      "Applied atomic app-only update to v1.0.5 (preserved data/, profiles/, mods/)."
     );
     return this.appVersion;
   }

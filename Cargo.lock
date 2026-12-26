@@ -1269,7 +1269,7 @@ dependencies = [
 
 [[package]]
 name = "gw1-assets"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "futures-util",
  "gw1-core",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "gw1-core"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hex",
  "rusqlite",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "gw1-dinput8-proxy"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hex",
  "serde",
@@ -1320,7 +1320,7 @@ dependencies = [
 
 [[package]]
 name = "gw1-fbmod"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "hex",
  "serde",
@@ -1331,7 +1331,7 @@ dependencies = [
 
 [[package]]
 name = "gw1-frosty-bridge"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "gw1-core",
  "hex",
@@ -1346,7 +1346,7 @@ dependencies = [
 
 [[package]]
 name = "gw1-launcher"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "gw1-core",
  "gw1-frosty-bridge",
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "lawnlauncher"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "gw1-assets",
@@ -5259,7 +5259,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.0.3"
+version = "1.0.4"
 dependencies = [
  "anyhow",
  "gw1-assets",

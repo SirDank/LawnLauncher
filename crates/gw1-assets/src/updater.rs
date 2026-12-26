@@ -20,8 +20,8 @@ const MAX_UPDATE_ZIP_BYTES: u64 = 1024 * 1024 * 1024;
 /// Maximum allowed uncompressed size for any single app-owned binary/manifest file (128 MiB).
 const MAX_APP_OWNED_FILE_BYTES: u64 = 128 * 1024 * 1024;
 
-/// Strictly App-Owned files eligible for atomic replacement on update.
-/// User-preserved folders (`mods/`, `profiles/`, `data/`, 3rd-party DLLs in `tools/`) are never touched.
+/// Strictly App/Bundle-Owned files eligible for atomic replacement on update.
+/// User-preserved folders (`mods/`, `profiles/`, `data/`) are never touched.
 pub const APP_OWNED_RELPATHS: &[&str] = &[
     "lawnlauncher.exe",
     "mods-manifest.json",
@@ -29,6 +29,10 @@ pub const APP_OWNED_RELPATHS: &[&str] = &[
     "THIRD-PARTY-NOTICES.md",
     "tools/dinput8.dll",
     "tools/gw1-frosty-worker.exe",
+    "tools/GardenGate_GW1.dll",
+    "tools/Cypress_GW1.dll",
+    "tools/PvZ-GW-Map-Loader.dll",
+    "tools/GW1-CameraTools.dll",
 ];
 
 /// Validates that an updater URL points strictly to an official `SirDank/LawnLauncher`
@@ -359,6 +363,11 @@ pub fn write_detached_swapper_script(
     let script_path = paths.update_staging_dir.join("apply-update.ps1");
     let root = escape_ps_single_quoted(&paths.root.display().to_string())?;
     let staged = escape_ps_single_quoted(&unpacked_dir.display().to_string())?;
+    let ps_app_owned = APP_OWNED_RELPATHS
+        .iter()
+        .map(|rel| format!("'{}'", rel.replace('/', "\\")))
+        .collect::<Vec<_>>()
+        .join(", ");
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 $ParentPid = {parent_pid}
@@ -367,7 +376,7 @@ while ((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and $Waited -
     Start-Sleep -Milliseconds 250
     $Waited++
 }}
-$AppOwned = @('lawnlauncher.exe', 'mods-manifest.json', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'tools\dinput8.dll', 'tools\gw1-frosty-worker.exe')
+$AppOwned = @({ps_app_owned})
 foreach ($rel in $AppOwned) {{
     $src = Join-Path '{staged}' $rel
     if (Test-Path -LiteralPath $src) {{
@@ -505,5 +514,6 @@ mod tests {
         assert!(script.contains("$Waited -lt 240"));
         assert!(script.contains("$attempt -lt 5"));
         assert!(script.contains("Start-Process -FilePath"));
+        assert!(script.contains(r"tools\GardenGate_GW1.dll"));
     }
 }

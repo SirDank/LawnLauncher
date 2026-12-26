@@ -15,7 +15,7 @@ Headless `.NET Framework 4.8` Frosty engine assemblies (`sidecars/gw1-frosty-wor
 
 2. **GardenGate (`nocss42/GardenGate`)**
    - Upstream license: **GNU General Public License v3.0 (`GPL-3.0`)**.
-   - Upstream release: `1.2.3` (`https://github.com/nocss42/GardenGate/releases/tag/1.2.3`, commit `fca8a98799321176b367dce0e4751476344e748e`), `dinput8.dll` staged as `sidecars/tools/GardenGate_GW1.dll` (`427,520` bytes, SHA-256 `8f1bdff893eef2ce23706f16bc5ea2d8c2e37b2768998cd0c5fdb61b1fa26842`).
+   - Upstream release: `1.2.4` (`https://github.com/nocss42/GardenGate/releases/tag/1.2.4`, commit `61c93a05dfe311cdb99a3a01a2bab6aec86257c7`, DLL `46fad5c`), `dinput8.dll` staged as `sidecars/tools/GardenGate_GW1.dll` (`870,912` bytes, SHA-256 `81a29b9c57afa6b03ee9ba4fdee67690c71a9f15756afddb4f3b08773b6a4da5`).
    - Integration & redistribution boundary: Staged into portable `tools/GardenGate_GW1.dll` under GPL-3.0 with upstream copyright notices and source links preserved intact.
 
 3. **Cypress (`PvZ-Cypress/Cypress` & `PvZ-Cypress/Launcher`)**

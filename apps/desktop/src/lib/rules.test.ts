@@ -603,9 +603,9 @@ test("mods-manifest.json maintains 87 curated mods, symmetric conflicts, and com
   }
 });
 
-test("mockBackend reports v1.0.3 app version", () => {
+test("mockBackend reports v1.0.4 app version", () => {
   const boot = mockBackend.getBootstrap();
-  assert.equal(boot.app_version, "1.0.3");
+  assert.equal(boot.app_version, "1.0.4");
 });
 
 test("formatWin32ExitCode and isAccessViolationExitCode decode NTSTATUS crash codes", () => {
