@@ -1173,8 +1173,17 @@ class MockBackend {
         "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.5/lawnlauncher-v1.0.5-win64-portable.zip",
       sha256sums_url:
         "https://github.com/SirDank/LawnLauncher/releases/download/v1.0.5/SHA256SUMS.txt",
-      release_notes:
-        "App-only portable update verifying SHA256SUMS.txt while preserving mods/, profiles/, and data/."
+      release_notes: [
+        "### Mod Management, Custom Presets, GardenGate Crash Fixes & Maintenance",
+        "",
+        "- **Exact-Only Local Mod Matching & Collision-Safe Imports**: Local `.fbmod` imports match curated catalog cards strictly by exact SHA-256 or exact filename stem (`LEGACY_CORE_MOD_RENAMES`).",
+        "- **Mod Uninstall / Remove**: Added validated file removal (`uninstall_mod`) with a confirmation dialog while preserving curated catalog rows.",
+        "- **Custom Frosty-Style Presets**: Added create, duplicate, rename, delete, and per-mode assignment alongside **Official** (`official-safe`) and **Private** (`private`).",
+        "",
+        "---",
+        "",
+        "Verify downloads against `SHA256SUMS.txt` on [GitHub Releases](https://github.com/SirDank/LawnLauncher/releases)."
+      ].join("\n")
     };
   }
 

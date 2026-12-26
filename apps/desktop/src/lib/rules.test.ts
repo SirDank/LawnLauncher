@@ -4,6 +4,7 @@ import manifestData from "../../../../mods-manifest.json" with { type: "json" };
 import { getNextRovingIndex } from "./a11y";
 import { ConfigSaveQueue } from "./configQueue";
 import { mockBackend } from "./mockBackend";
+import { parseMarkdownBlocks } from "./markdown";
 import {
   autoSortProfileEntries,
   collectAutoSetupAssetIds,
@@ -704,4 +705,49 @@ test("mockBackend exposes gardengate.log and defaults direct_proxy_mode to false
   );
   const log = mockBackend.getLogTail("gardengate.log");
   assert.equal(typeof log, "string");
+});
+
+test("parseMarkdownBlocks parses release headings, lists, inline code, links, and dividers safely", () => {
+  const md = [
+    "### Release Highlights",
+    "",
+    "- **Fix**: Keep `GardenGate_GW1.dll` updated.",
+    "- See [Releases](https://github.com/SirDank/LawnLauncher/releases) and ignore [bad](javascript:alert(1)).",
+    "",
+    "---",
+    "",
+    "Verify downloads against `SHA256SUMS.txt`."
+  ].join("\n");
+
+  const blocks = parseMarkdownBlocks(md);
+  assert.deepEqual(
+    blocks.map((b) => b.type),
+    ["heading", "list", "hr", "paragraph"]
+  );
+  assert.equal(blocks[0].type, "heading");
+  if (blocks[0].type === "heading") {
+    assert.equal(blocks[0].level, 3);
+    assert.deepEqual(blocks[0].runs, [{ type: "text", text: "Release Highlights" }]);
+  }
+  assert.equal(blocks[1].type, "list");
+  if (blocks[1].type === "list") {
+    assert.equal(blocks[1].ordered, false);
+    assert.equal(blocks[1].items.length, 2);
+    assert.deepEqual(blocks[1].items[0], [
+      { type: "strong", text: "Fix" },
+      { type: "text", text: ": Keep " },
+      { type: "code", text: "GardenGate_GW1.dll" },
+      { type: "text", text: " updated." }
+    ]);
+    assert.equal(
+      blocks[1].items[1].some(
+        (r) => r.type === "link" && r.href === "https://github.com/SirDank/LawnLauncher/releases"
+      ),
+      true
+    );
+    assert.equal(
+      blocks[1].items[1].some((r) => r.type === "link" && r.href.startsWith("javascript:")),
+      false
+    );
+  }
 });

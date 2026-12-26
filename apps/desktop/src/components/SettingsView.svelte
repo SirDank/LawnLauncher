@@ -11,12 +11,19 @@
     Sun
   } from "@lucide/svelte";
   import { handleRovingKeydown } from "../lib/a11y";
+  import { parseMarkdownBlocks, type MarkdownInline } from "../lib/markdown";
   import { LAWN_GREEN_ACCENT } from "../lib/rules";
   import { launcher } from "../lib/state.svelte";
   import type { AccentPreference, ThemePreference } from "../lib/types";
   import ToggleSwitch from "./ToggleSwitch.svelte";
 
   let copiedPathKey = $state<string | null>(null);
+
+  const releaseNoteBlocks = $derived(
+    launcher.updateCheck?.update_available && launcher.updateCheck.release_notes
+      ? parseMarkdownBlocks(launcher.updateCheck.release_notes)
+      : []
+  );
 
   const THEMES: { id: ThemePreference; label: string }[] = [
     { id: "system", label: "Windows" },
@@ -335,13 +342,12 @@
             </p>
             {#if launcher.updateCheck?.update_available}
               <p class="mt-2 text-[12px] font-medium text-[var(--accent)]">
-                Update available: {launcher.updateCheck.latest_version} —
-                {launcher.updateCheck.release_notes}
+                Update available: {launcher.updateCheck.latest_version} is ready to install.
               </p>
             {/if}
           </div>
 
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex shrink-0 flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={launcher.checkingUpdate}
@@ -367,6 +373,84 @@
           </div>
         </div>
       </div>
+
+      {#if releaseNoteBlocks.length > 0}
+        {@const codeCls =
+          "mono rounded-[4px] bg-[var(--bg-panel)] px-1 py-0.5 text-[11px] text-[var(--fg-primary)]"}
+        {@const linkCls =
+          "font-medium text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)]"}
+        {#snippet inlineRuns(runs: MarkdownInline[])}
+          {#each runs as run, idx (idx)}
+            {#if run.type === "code"}
+              <code class={codeCls}>{run.text}</code>
+            {:else if run.type === "strong"}
+              <strong class="font-semibold text-[var(--fg-primary)]">{run.text}</strong>
+            {:else if run.type === "link"}
+              <a
+                href={run.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onclick={(e) => {
+                  if (launcher.isDesktop) {
+                    e.preventDefault();
+                    launcher.openExternalLink(run.href, run.text);
+                  }
+                }}
+                class={linkCls}
+              >
+                {run.text}
+              </a>
+            {:else}
+              {run.text}
+            {/if}
+          {/each}
+        {/snippet}
+
+        <div class="surface-card overflow-hidden">
+          <div
+            class="flex items-center justify-between gap-3 border-b border-[var(--border-control)] bg-[var(--bg-panel)] px-5 py-2.5"
+          >
+            <h3 class="text-[12px] font-semibold text-[var(--fg-primary)]">Changelog</h3>
+            {#if launcher.updateCheck?.latest_version}
+              <span class="mono text-[11px] text-[var(--fg-secondary)]">
+                {launcher.updateCheck.latest_version}
+              </span>
+            {/if}
+          </div>
+
+          <div class="space-y-3 px-5 py-4 text-[12px] leading-relaxed text-[var(--fg-secondary)]">
+            {#each releaseNoteBlocks as block, i (i)}
+              {#if block.type === "heading"}
+                <h4
+                  class={block.level <= 2
+                    ? "pt-1 text-[13.5px] font-semibold text-[var(--fg-primary)] first:pt-0"
+                    : "pt-1 text-[12.5px] font-semibold text-[var(--fg-primary)] first:pt-0"}
+                >
+                  {@render inlineRuns(block.runs)}
+                </h4>
+              {:else if block.type === "list"}
+                {#if block.ordered}
+                  <ol class="list-decimal space-y-1.5 pl-5 marker:text-[var(--fg-tertiary)]">
+                    {#each block.items as item, j (j)}
+                      <li class="pl-0.5 leading-relaxed">{@render inlineRuns(item)}</li>
+                    {/each}
+                  </ol>
+                {:else}
+                  <ul class="list-disc space-y-1.5 pl-5 marker:text-[var(--fg-tertiary)]">
+                    {#each block.items as item, j (j)}
+                      <li class="pl-0.5 leading-relaxed">{@render inlineRuns(item)}</li>
+                    {/each}
+                  </ul>
+                {/if}
+              {:else if block.type === "hr"}
+                <hr class="border-0 border-t border-[var(--border-control)]" />
+              {:else}
+                <p class="leading-relaxed">{@render inlineRuns(block.runs)}</p>
+              {/if}
+            {/each}
+          </div>
+        </div>
+      {/if}
     </section>
   </div>
 {/if}
