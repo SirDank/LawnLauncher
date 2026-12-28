@@ -8,8 +8,9 @@ pub mod runner;
 
 pub use cache::{compute_build_fingerprint, BuildFingerprintInput, WORKER_PROTOCOL_VERSION};
 pub use junction::{
-    is_reparse_or_symlink, prepare_safe_moddata_tree, remove_junction_safe,
-    verify_junction_capability,
+    classify_leaf_dir_entry, classify_update_dir_entry, is_mutable_catalog, is_reparse_or_symlink,
+    prepare_safe_moddata_tree, remove_junction_safe, verify_junction_capability,
+    ModDataEntryAction,
 };
 pub use runner::{
     compile_profile_moddata, run_worker_self_test, FrostyBuildOutcome, FrostyProgressEvent,

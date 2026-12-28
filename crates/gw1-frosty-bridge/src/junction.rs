@@ -13,13 +13,70 @@ use std::path::Path;
 /// `<GameDir>\Update\Patch\Data` (since `FileMode.Create` on a hardlink overwrites the stock inode).
 const MUTABLE_CATALOG_NAMES: &[&str] = &["layout.toc", "initfs_win32", "cas.cat", "package.mft"];
 
-fn is_mutable_catalog(name: &str) -> bool {
+/// Pure classification for an entry encountered while building a safe `ModData` skeleton.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModDataEntryAction {
+    /// Keep as a real directory and descend (never junctioned directly to stock `<GameDir>`).
+    RealDirectory,
+    /// Safe read-only leaf/DLC directory containing no mutable catalogs; may be NTFS-junctioned.
+    JunctionLeaf,
+    /// Immutable archive blob (e.g. `.cas`, `.bin`) safe to hardlink on NTFS.
+    HardlinkImmutableFile,
+    /// Mutable Frostbite catalog/superbundle/manifest file or non-regular entry; never link.
+    Skip,
+}
+
+/// Returns `true` for Frostbite catalog/superbundle/manifest filenames that Frosty rewrites
+/// fresh into `ModData` and must never be hardlinked directly to stock game files.
+pub fn is_mutable_catalog(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     MUTABLE_CATALOG_NAMES.contains(&lower.as_str())
         || lower.ends_with(".toc")
         || lower.ends_with(".cat")
         || lower.ends_with(".mft")
         || lower.ends_with(".sb")
+}
+
+/// Pure safety classifier for direct children of `<GameDir>\Update`.
+pub fn classify_update_dir_entry(
+    name: &str,
+    is_dir: bool,
+    is_file: bool,
+    contains_mutable_catalogs: bool,
+) -> ModDataEntryAction {
+    if is_dir {
+        if name.eq_ignore_ascii_case("Patch") || contains_mutable_catalogs {
+            ModDataEntryAction::RealDirectory
+        } else {
+            ModDataEntryAction::JunctionLeaf
+        }
+    } else if is_file && !is_mutable_catalog(name) {
+        ModDataEntryAction::HardlinkImmutableFile
+    } else {
+        ModDataEntryAction::Skip
+    }
+}
+
+/// Pure safety classifier for entries inside `Data/`, `Patch/`, `Update/Patch/Data/`, or
+/// any non-junctionable DLC subtree.
+pub fn classify_leaf_dir_entry(
+    name: &str,
+    is_dir: bool,
+    is_file: bool,
+    depth: usize,
+    contains_mutable_catalogs: bool,
+) -> ModDataEntryAction {
+    if is_dir {
+        if depth >= 1 && !contains_mutable_catalogs {
+            ModDataEntryAction::JunctionLeaf
+        } else {
+            ModDataEntryAction::RealDirectory
+        }
+    } else if is_file && !is_mutable_catalog(name) {
+        ModDataEntryAction::HardlinkImmutableFile
+    } else {
+        ModDataEntryAction::Skip
+    }
 }
 
 /// Prepares `<GameDir>\ModData\<Profile>` safely without EVER exposing `<GameDir>\Data`,
@@ -77,32 +134,40 @@ fn mirror_update_tree(src_update: &Path, dst_update: &Path) -> Result<()> {
         let dst_path = dst_update.join(&file_name);
         let file_type = entry.file_type()?;
 
-        if file_type.is_dir() {
-            if name_str.eq_ignore_ascii_case("Patch") {
-                ensure_real_directory(&dst_path)?;
-                let src_patch_data = src_path.join("Data");
-                if src_patch_data.is_dir() {
-                    let dst_patch_data = dst_path.join("Data");
-                    ensure_real_directory(&dst_patch_data)?;
-                    mirror_tree_read_only_leaves(&src_patch_data, &dst_patch_data, 0)?;
+        let is_dir = file_type.is_dir();
+        let is_file = file_type.is_file();
+        let contains_mutable = is_dir
+            && !name_str.eq_ignore_ascii_case("Patch")
+            && dir_contains_mutable_catalogs(&src_path);
+        match classify_update_dir_entry(&name_str, is_dir, is_file, contains_mutable) {
+            ModDataEntryAction::RealDirectory => {
+                if name_str.eq_ignore_ascii_case("Patch") {
+                    ensure_real_directory(&dst_path)?;
+                    let src_patch_data = src_path.join("Data");
+                    if src_patch_data.is_dir() {
+                        let dst_patch_data = dst_path.join("Data");
+                        ensure_real_directory(&dst_patch_data)?;
+                        mirror_tree_read_only_leaves(&src_patch_data, &dst_patch_data, 0)?;
+                    } else {
+                        mirror_tree_read_only_leaves(&src_path, &dst_path, 0)?;
+                    }
                 } else {
+                    ensure_real_directory(&dst_path)?;
                     mirror_tree_read_only_leaves(&src_path, &dst_path, 0)?;
                 }
-            } else if !dir_contains_mutable_catalogs(&src_path) {
+            }
+            ModDataEntryAction::JunctionLeaf => {
                 if dst_path.exists() || dst_path.symlink_metadata().is_ok() {
                     remove_junction_safe(&dst_path)?;
                 }
                 create_junction_impl(&src_path, &dst_path)?;
-            } else {
-                ensure_real_directory(&dst_path)?;
-                mirror_tree_read_only_leaves(&src_path, &dst_path, 0)?;
             }
-        } else if file_type.is_file()
-            && !is_mutable_catalog(&name_str)
-            && !dst_path.exists()
-            && fs::hard_link(&src_path, &dst_path).is_err()
-        {
-            fs::copy(&src_path, &dst_path)?;
+            ModDataEntryAction::HardlinkImmutableFile => {
+                if !dst_path.exists() && fs::hard_link(&src_path, &dst_path).is_err() {
+                    fs::copy(&src_path, &dst_path)?;
+                }
+            }
+            ModDataEntryAction::Skip => {}
         }
     }
     Ok(())
@@ -135,24 +200,27 @@ fn mirror_tree_read_only_leaves(src_dir: &Path, dst_dir: &Path, depth: usize) ->
         let dst_path = dst_dir.join(&file_name);
         let file_type = entry.file_type()?;
 
-        if file_type.is_dir() {
-            let can_junction_leaf = depth >= 1 && !dir_contains_mutable_catalogs(&src_path);
-            if can_junction_leaf {
+        let is_dir = file_type.is_dir();
+        let is_file = file_type.is_file();
+        let contains_mutable = is_dir && depth >= 1 && dir_contains_mutable_catalogs(&src_path);
+        match classify_leaf_dir_entry(&name_str, is_dir, is_file, depth, contains_mutable) {
+            ModDataEntryAction::JunctionLeaf => {
                 if dst_path.exists() || dst_path.symlink_metadata().is_ok() {
                     remove_junction_safe(&dst_path)?;
                 }
                 create_junction_impl(&src_path, &dst_path)?;
-            } else {
+            }
+            ModDataEntryAction::RealDirectory => {
                 ensure_real_directory(&dst_path)?;
                 mirror_tree_read_only_leaves(&src_path, &dst_path, depth + 1)?;
             }
-        } else if file_type.is_file()
-            && !is_mutable_catalog(&name_str)
-            && !dst_path.exists()
-            && fs::hard_link(&src_path, &dst_path).is_err()
-        {
-            // Hardlink immutable archive blobs on same volume (0-UAC); fallback to copy across volumes.
-            fs::copy(&src_path, &dst_path)?;
+            ModDataEntryAction::HardlinkImmutableFile => {
+                if !dst_path.exists() && fs::hard_link(&src_path, &dst_path).is_err() {
+                    // Hardlink immutable archive blobs on same volume (0-UAC); fallback to copy across volumes.
+                    fs::copy(&src_path, &dst_path)?;
+                }
+            }
+            ModDataEntryAction::Skip => {}
         }
     }
     Ok(())
@@ -405,5 +473,101 @@ mod tests {
 
         remove_junction_safe(&moddata_profile).unwrap();
         assert!(dlc_data.join("layout.toc").is_file());
+    }
+
+    #[test]
+    fn mutable_catalog_classifier_covers_frostbite_extensions_case_insensitively() {
+        for mutable in [
+            "layout.toc",
+            "LAYOUT.TOC",
+            "initfs_Win32",
+            "INITFS_WIN32",
+            "cas.cat",
+            "CAS.CAT",
+            "package.mft",
+            "custom.toc",
+            "delta.cat",
+            "patch.mft",
+            "globals.sb",
+            "Levels.SB",
+        ] {
+            assert!(
+                is_mutable_catalog(mutable),
+                "expected {mutable} to be classified mutable"
+            );
+        }
+
+        for immutable in ["cas_01.cas", "CAS_99.CAS", "chunk.bin", "readme.txt", "data"] {
+            assert!(
+                !is_mutable_catalog(immutable),
+                "expected {immutable} to be classified immutable"
+            );
+        }
+    }
+
+    #[test]
+    fn pure_moddata_entry_classifiers_enforce_safety_invariants() {
+        // Update/Patch must always stay a real directory regardless of casing or scan result.
+        for patch_name in ["Patch", "patch", "PATCH"] {
+            for has_mutable in [false, true] {
+                assert_eq!(
+                    classify_update_dir_entry(patch_name, true, false, has_mutable),
+                    ModDataEntryAction::RealDirectory
+                );
+            }
+        }
+
+        // DLC dirs under Update/ are junctioned only when free of mutable catalogs.
+        assert_eq!(
+            classify_update_dir_entry("GardenVariety", true, false, false),
+            ModDataEntryAction::JunctionLeaf
+        );
+        assert_eq!(
+            classify_update_dir_entry("GardenVariety", true, false, true),
+            ModDataEntryAction::RealDirectory
+        );
+
+        // Mutable files and non-regular entries (symlinks/specials) are never linked.
+        assert_eq!(
+            classify_update_dir_entry("layout.toc", false, true, false),
+            ModDataEntryAction::Skip
+        );
+        assert_eq!(
+            classify_update_dir_entry("cas_01.cas", false, true, false),
+            ModDataEntryAction::HardlinkImmutableFile
+        );
+        assert_eq!(
+            classify_update_dir_entry("symlink_blob", false, false, false),
+            ModDataEntryAction::Skip
+        );
+
+        // Depth 0 dirs (e.g. Data/Win32) are always RealDirectory even without mutable files.
+        assert_eq!(
+            classify_leaf_dir_entry("Win32", true, false, 0, false),
+            ModDataEntryAction::RealDirectory
+        );
+        // Depth >= 1 leaf dirs junction only when immutable.
+        for depth in 1..=5 {
+            assert_eq!(
+                classify_leaf_dir_entry("installation", true, false, depth, false),
+                ModDataEntryAction::JunctionLeaf
+            );
+            assert_eq!(
+                classify_leaf_dir_entry("levels", true, false, depth, true),
+                ModDataEntryAction::RealDirectory
+            );
+            assert_eq!(
+                classify_leaf_dir_entry("globals.sb", false, true, depth, false),
+                ModDataEntryAction::Skip
+            );
+            assert_eq!(
+                classify_leaf_dir_entry("cas_02.cas", false, true, depth, false),
+                ModDataEntryAction::HardlinkImmutableFile
+            );
+            assert_eq!(
+                classify_leaf_dir_entry("other", false, false, depth, false),
+                ModDataEntryAction::Skip
+            );
+        }
     }
 }

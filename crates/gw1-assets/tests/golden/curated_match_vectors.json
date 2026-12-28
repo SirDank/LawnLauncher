@@ -1,0 +1,66 @@
+{
+  "curated_mods": [
+    {
+      "id": "fresh-bloom",
+      "source_relpath": "mods/core/FreshBloom.fbmod"
+    },
+    {
+      "id": "gw1-faster-loading",
+      "source_relpath": "mods/core/GW1_fasterloadingtimes.fbmod"
+    },
+    {
+      "id": "unlock-all-achievements",
+      "source_relpath": "mods/core/unlock-all-achievements.fbmod"
+    },
+    {
+      "id": "gw2-abilities-in-gw1",
+      "source_relpath": "mods/core/gw2-abilities-in-gw1.fbmod"
+    },
+    {
+      "id": "pvz-gw1-graveyard-ops",
+      "source_relpath": "mods/core/pvz-gw1-graveyard-ops.fbmod"
+    }
+  ],
+  "cases": [
+    {
+      "filename": "FreshBloom.zip",
+      "expected_id": "fresh-bloom"
+    },
+    {
+      "filename": "fresh_bloom.fbmod",
+      "expected_id": "fresh-bloom"
+    },
+    {
+      "filename": "GW1_fasterloadingtimes.fbmod",
+      "expected_id": "gw1-faster-loading"
+    },
+    {
+      "filename": "gw2-abilities-in-gw1-v3.fbmod",
+      "expected_id": "gw2-abilities-in-gw1"
+    },
+    {
+      "filename": "pvz-gw1-graveyard-ops-v1.1.fbmod",
+      "expected_id": "pvz-gw1-graveyard-ops"
+    },
+    {
+      "filename": "Fresh-Bloom Remastered-13-1-0-4-1710000000.zip",
+      "expected_id": null
+    },
+    {
+      "filename": "UnlockAll.fbmod",
+      "expected_id": null
+    },
+    {
+      "filename": "CompletelyCustomCommunityMod.fbmod",
+      "expected_id": null
+    },
+    {
+      "filename": "---___.fbmod",
+      "expected_id": null
+    },
+    {
+      "filename": "   .zip",
+      "expected_id": null
+    }
+  ]
+}

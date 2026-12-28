@@ -88,6 +88,249 @@ pub struct ManagedCypressProcess {
     pub started_at: String,
 }
 
+/// Verified tool DLL metadata supplied to the pure launch planner so planning logic performs
+/// zero filesystem, hashing, or UUID side effects.
+#[derive(Debug, Clone)]
+pub struct ResolvedToolBinary {
+    pub path: String,
+    pub sha256: String,
+}
+
+/// Pure input bundle for [`build_launch_plan`].
+#[derive(Debug, Clone)]
+pub struct LaunchPlanInputs<'a> {
+    pub session_id: String,
+    pub game_dir: PathBuf,
+    pub proxy_log_path: String,
+    pub config: &'a AppConfig,
+    pub profile_id: &'a str,
+    pub has_enabled_mods: bool,
+    pub role_override: Option<ServerRole>,
+    /// Verified `PvZ-GW-Map-Loader.dll` metadata, when available for the active mode.
+    pub map_loader: Option<ResolvedToolBinary>,
+    /// Verified `GW1-CameraTools.dll` metadata, when available for the active mode.
+    pub camera_tools: Option<ResolvedToolBinary>,
+    /// Verified `GardenGate_GW1.dll` or `Cypress_GW1.dll` metadata for private server modes.
+    pub server_backend_dll: Option<ResolvedToolBinary>,
+}
+
+/// Pure launch planner for all 4 GW1 modes — performs zero disk, environment, hashing, or RNG I/O.
+pub fn build_launch_plan(inputs: &LaunchPlanInputs<'_>) -> Result<LaunchPlan> {
+    let exe_path = inputs.game_dir.join(GW1_EXE_NAME);
+    let moddata_rel = inputs
+        .has_enabled_mods
+        .then(|| format!("ModData/{}", inputs.profile_id));
+    let moddata_abs = inputs
+        .has_enabled_mods
+        .then(|| inputs.game_dir.join("ModData").join(inputs.profile_id))
+        .map(|p| p.to_string_lossy().into_owned());
+
+    match inputs.config.active_mode {
+        LaunchMode::OfficialEa => {
+            // Unstage dinput8.dll completely; Official Vanilla is strictly 0-UAC with zero GAME_DATA_DIR
+            let args = if inputs.config.official_ea_modded {
+                moddata_rel
+                    .map(|dp| vec!["-dataPath".to_string(), dp])
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let auto_uac = inputs.config.official_ea_modded
+                && inputs.has_enabled_mods
+                && inputs.config.auto_restart_ea_service_uac;
+            Ok(LaunchPlan {
+                session_id: inputs.session_id.clone(),
+                mode: LaunchMode::OfficialEa,
+                profile_id: inputs.profile_id.to_string(),
+                executable: exe_path.to_string_lossy().into_owned(),
+                args,
+                env_vars: Vec::new(),
+                process_local_game_data_dir: if inputs.config.official_ea_modded {
+                    moddata_abs
+                } else {
+                    None
+                },
+                uses_proxy: false,
+                uses_uac_elevation: auto_uac,
+                auto_restart_ea_service_uac: auto_uac,
+                manifest: None,
+                direct_backend_dll_path: None,
+            })
+        }
+        LaunchMode::OfflineAi => {
+            let map_loader = inputs
+                .map_loader
+                .as_ref()
+                .ok_or_else(|| LauncherError::MissingTool("PvZ-GW-Map-Loader.dll".into()))?;
+            let mut companions = vec![CompanionDllSpec {
+                id: "pvz-gw-map-loader".into(),
+                dll_path: map_loader.path.clone(),
+                expected_sha256: map_loader.sha256.clone(),
+                load_timing: LoadTiming::DelayedMs,
+                delay_ms: 2500,
+                required: true,
+            }];
+            if inputs.config.offline_ai.enable_cinematic_tools {
+                if let Some(cam) = inputs.camera_tools.as_ref() {
+                    companions.push(CompanionDllSpec {
+                        id: "gw1-cinematic-tools".into(),
+                        dll_path: cam.path.clone(),
+                        expected_sha256: cam.sha256.clone(),
+                        load_timing: LoadTiming::Immediate,
+                        delay_ms: 0,
+                        required: false,
+                    });
+                }
+            }
+
+            let manifest = LaunchManifest {
+                schema_version: 1,
+                session_id: inputs.session_id.clone(),
+                mode: "offline_ai".into(),
+                log_path: inputs.proxy_log_path.clone(),
+                server_backend: None,
+                companions,
+            };
+            manifest.validate()?;
+
+            let args = build_offline_ai_args(
+                &inputs.config.offline_ai.level_path,
+                &inputs.config.offline_ai.layer_inclusion,
+                moddata_rel.as_deref(),
+            );
+            let env_vars = build_direct_launch_env(LaunchMode::OfflineAi, None, &args);
+
+            Ok(LaunchPlan {
+                session_id: inputs.session_id.clone(),
+                mode: LaunchMode::OfflineAi,
+                profile_id: inputs.profile_id.to_string(),
+                executable: exe_path.to_string_lossy().into_owned(),
+                args,
+                env_vars,
+                process_local_game_data_dir: moddata_abs,
+                uses_proxy: true,
+                uses_uac_elevation: false,
+                auto_restart_ea_service_uac: false,
+                manifest: Some(manifest),
+                direct_backend_dll_path: None,
+            })
+        }
+        LaunchMode::Gardengate | LaunchMode::Cypress => {
+            let is_gg = inputs.config.active_mode == LaunchMode::Gardengate;
+            let mut effective_srv = if is_gg {
+                inputs.config.gardengate.clone()
+            } else {
+                inputs.config.cypress.clone()
+            };
+            if let Some(role) = inputs.role_override {
+                effective_srv.role = role;
+            }
+            let is_dedicated_cypress = !is_gg && effective_srv.role == ServerRole::Host;
+            let force_direct_gg = is_gg && effective_srv.direct_proxy_mode;
+            let mut companions = Vec::new();
+            if !is_dedicated_cypress && !force_direct_gg && effective_srv.enable_map_loader {
+                if let Some(ml) = inputs.map_loader.as_ref() {
+                    companions.push(CompanionDllSpec {
+                        id: "pvz-gw-map-loader".into(),
+                        dll_path: ml.path.clone(),
+                        expected_sha256: ml.sha256.clone(),
+                        load_timing: LoadTiming::DelayedMs,
+                        delay_ms: 2500,
+                        required: false,
+                    });
+                }
+            }
+            if !is_dedicated_cypress && !force_direct_gg && effective_srv.enable_cinematic_tools {
+                if let Some(cam) = inputs.camera_tools.as_ref() {
+                    companions.push(CompanionDllSpec {
+                        id: "gw1-cinematic-tools".into(),
+                        dll_path: cam.path.clone(),
+                        expected_sha256: cam.sha256.clone(),
+                        load_timing: LoadTiming::Immediate,
+                        delay_ms: 0,
+                        required: false,
+                    });
+                }
+            }
+
+            let dll_name = if is_gg {
+                "GardenGate_GW1.dll"
+            } else {
+                "Cypress_GW1.dll"
+            };
+            let backend = inputs
+                .server_backend_dll
+                .as_ref()
+                .ok_or_else(|| LauncherError::MissingTool(dll_name.into()))?;
+
+            let use_direct_gg = force_direct_gg || (is_gg && companions.is_empty());
+            let args = build_private_server_args(
+                inputs.config.active_mode,
+                &effective_srv,
+                moddata_rel.as_deref(),
+                &effective_srv.server_level_path,
+                &effective_srv.server_layer_inclusion,
+            );
+            let env_vars =
+                build_direct_launch_env(inputs.config.active_mode, Some(&effective_srv), &args);
+
+            if use_direct_gg {
+                return Ok(LaunchPlan {
+                    session_id: inputs.session_id.clone(),
+                    mode: inputs.config.active_mode,
+                    profile_id: inputs.profile_id.to_string(),
+                    executable: exe_path.to_string_lossy().into_owned(),
+                    args,
+                    env_vars,
+                    process_local_game_data_dir: moddata_abs,
+                    uses_proxy: true,
+                    uses_uac_elevation: false,
+                    auto_restart_ea_service_uac: false,
+                    manifest: None,
+                    direct_backend_dll_path: Some(backend.path.clone()),
+                });
+            }
+
+            let manifest = LaunchManifest {
+                schema_version: 1,
+                session_id: inputs.session_id.clone(),
+                mode: inputs.config.active_mode.as_str().to_string(),
+                log_path: inputs.proxy_log_path.clone(),
+                server_backend: Some(ServerBackendSpec {
+                    kind: if is_gg {
+                        ServerBackendKind::Gardengate
+                    } else {
+                        ServerBackendKind::Cypress
+                    },
+                    dll_path: backend.path.clone(),
+                    expected_sha256: backend.sha256.clone(),
+                    role: format!("{:?}", effective_srv.role).to_ascii_lowercase(),
+                    target_ip: effective_srv.target_ip.clone(),
+                    port: effective_srv.port,
+                    config_path: None,
+                }),
+                companions,
+            };
+            manifest.validate()?;
+
+            Ok(LaunchPlan {
+                session_id: inputs.session_id.clone(),
+                mode: inputs.config.active_mode,
+                profile_id: inputs.profile_id.to_string(),
+                executable: exe_path.to_string_lossy().into_owned(),
+                args,
+                env_vars,
+                process_local_game_data_dir: moddata_abs,
+                uses_proxy: true,
+                uses_uac_elevation: false,
+                auto_restart_ea_service_uac: false,
+                manifest: Some(manifest),
+                direct_backend_dll_path: None,
+            })
+        }
+    }
+}
+
 /// Builds a deterministic launch plan for any of the 4 supported GW1 modes.
 pub fn prepare_launch_plan(
     paths: &PortablePaths,
@@ -109,125 +352,85 @@ pub fn prepare_launch_plan(
 
     let pinned_hashes = load_pinned_tool_hashes(&paths.manifest_path);
     let session_id = format!("ll-{}", Uuid::new_v4());
-    let exe_path = game_dir.join(GW1_EXE_NAME);
-    let moddata_rel = has_enabled_mods.then(|| format!("ModData/{profile_id}"));
-    let moddata_abs = has_enabled_mods
-        .then(|| game_dir.join("ModData").join(profile_id))
-        .map(|p| p.to_string_lossy().into_owned());
     let proxy_log_path = paths
         .logs_dir
         .join("dinput8-proxy.log")
         .to_string_lossy()
         .into_owned();
 
+    let mut map_loader = None;
+    let mut camera_tools = None;
+    let mut server_backend_dll = None;
+
     match config.active_mode {
-        LaunchMode::OfficialEa => {
-            // Unstage dinput8.dll completely; Official Vanilla is strictly 0-UAC with zero GAME_DATA_DIR
-            let args = if config.official_ea_modded {
-                moddata_rel
-                    .map(|dp| vec!["-dataPath".to_string(), dp])
-                    .unwrap_or_default()
-            } else {
-                Vec::new()
-            };
-            let auto_uac =
-                config.official_ea_modded && has_enabled_mods && config.auto_restart_ea_service_uac;
-            Ok(LaunchPlan {
-                session_id,
-                mode: LaunchMode::OfficialEa,
-                profile_id: profile_id.to_string(),
-                executable: exe_path.to_string_lossy().into_owned(),
-                args,
-                env_vars: Vec::new(),
-                process_local_game_data_dir: if config.official_ea_modded {
-                    moddata_abs
-                } else {
-                    None
-                },
-                uses_proxy: false,
-                uses_uac_elevation: auto_uac,
-                auto_restart_ea_service_uac: auto_uac,
-                manifest: None,
-                direct_backend_dll_path: None,
-            })
-        }
+        LaunchMode::OfficialEa => {}
         LaunchMode::OfflineAi => {
-            let mut companions = Vec::new();
-            let map_loader = paths.tools_dir.join("PvZ-GW-Map-Loader.dll");
-            let map_hash = resolve_verified_tool_sha256(
-                &map_loader,
+            let ml_path = paths.tools_dir.join("PvZ-GW-Map-Loader.dll");
+            let ml_hash = resolve_verified_tool_sha256(
+                &ml_path,
                 pinned_hashes
                     .get("PvZ-GW-Map-Loader.dll")
                     .map(String::as_str),
                 true,
             )?;
-            companions.push(CompanionDllSpec {
-                id: "pvz-gw-map-loader".into(),
-                dll_path: map_loader.to_string_lossy().into_owned(),
-                expected_sha256: map_hash,
-                load_timing: LoadTiming::DelayedMs,
-                delay_ms: 2500,
-                required: true,
+            map_loader = Some(ResolvedToolBinary {
+                path: ml_path.to_string_lossy().into_owned(),
+                sha256: ml_hash,
             });
             if config.offline_ai.enable_cinematic_tools {
-                let cam = paths.tools_dir.join("GW1-CameraTools.dll");
-                if cam.is_file() {
-                    companions.push(CompanionDllSpec {
-                        id: "gw1-cinematic-tools".into(),
-                        dll_path: cam.to_string_lossy().into_owned(),
-                        expected_sha256: resolve_verified_tool_sha256(
-                            &cam,
-                            pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
-                            false,
-                        )?,
-                        load_timing: LoadTiming::Immediate,
-                        delay_ms: 0,
-                        required: false,
+                let cam_path = paths.tools_dir.join("GW1-CameraTools.dll");
+                if cam_path.is_file() {
+                    let cam_hash = resolve_verified_tool_sha256(
+                        &cam_path,
+                        pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
+                        false,
+                    )?;
+                    camera_tools = Some(ResolvedToolBinary {
+                        path: cam_path.to_string_lossy().into_owned(),
+                        sha256: cam_hash,
                     });
                 }
             }
-
-            let manifest = LaunchManifest {
-                schema_version: 1,
-                session_id: session_id.clone(),
-                mode: "offline_ai".into(),
-                log_path: proxy_log_path,
-                server_backend: None,
-                companions,
-            };
-            manifest.validate()?;
-
-            let args = build_offline_ai_args(
-                &config.offline_ai.level_path,
-                &config.offline_ai.layer_inclusion,
-                moddata_rel.as_deref(),
-            );
-            let env_vars = build_direct_launch_env(LaunchMode::OfflineAi, None, &args);
-
-            Ok(LaunchPlan {
-                session_id,
-                mode: LaunchMode::OfflineAi,
-                profile_id: profile_id.to_string(),
-                executable: exe_path.to_string_lossy().into_owned(),
-                args,
-                env_vars,
-                process_local_game_data_dir: moddata_abs,
-                uses_proxy: true,
-                uses_uac_elevation: false,
-                auto_restart_ea_service_uac: false,
-                manifest: Some(manifest),
-                direct_backend_dll_path: None,
-            })
         }
         LaunchMode::Gardengate | LaunchMode::Cypress => {
             let is_gg = config.active_mode == LaunchMode::Gardengate;
-            let mut effective_srv = if is_gg {
-                config.gardengate.clone()
+            let srv = if is_gg {
+                &config.gardengate
             } else {
-                config.cypress.clone()
+                &config.cypress
             };
-            if let Some(role) = role_override {
-                effective_srv.role = role;
+            let role = role_override.unwrap_or(srv.role);
+            let is_dedicated_cypress = !is_gg && role == ServerRole::Host;
+            let force_direct_gg = is_gg && srv.direct_proxy_mode;
+            if !is_dedicated_cypress && !force_direct_gg && srv.enable_map_loader {
+                let ml_path = paths.tools_dir.join("PvZ-GW-Map-Loader.dll");
+                if ml_path.is_file() {
+                    let ml_hash = resolve_verified_tool_sha256(
+                        &ml_path,
+                        pinned_hashes
+                            .get("PvZ-GW-Map-Loader.dll")
+                            .map(String::as_str),
+                        false,
+                    )?;
+                    map_loader = Some(ResolvedToolBinary {
+                        path: ml_path.to_string_lossy().into_owned(),
+                        sha256: ml_hash,
+                    });
+                }
+            }
+            if !is_dedicated_cypress && !force_direct_gg && srv.enable_cinematic_tools {
+                let cam_path = paths.tools_dir.join("GW1-CameraTools.dll");
+                if cam_path.is_file() {
+                    let cam_hash = resolve_verified_tool_sha256(
+                        &cam_path,
+                        pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
+                        false,
+                    )?;
+                    camera_tools = Some(ResolvedToolBinary {
+                        path: cam_path.to_string_lossy().into_owned(),
+                        sha256: cam_hash,
+                    });
+                }
             }
             let dll_name = if is_gg {
                 "GardenGate_GW1.dll"
@@ -235,121 +438,30 @@ pub fn prepare_launch_plan(
                 "Cypress_GW1.dll"
             };
             let dll_path = paths.tools_dir.join(dll_name);
-            let is_dedicated_cypress = !is_gg && effective_srv.role == ServerRole::Host;
-
-            let force_direct_gg = is_gg && effective_srv.direct_proxy_mode;
-            let mut companions = Vec::new();
-            if !is_dedicated_cypress && !force_direct_gg && effective_srv.enable_map_loader {
-                let ml = paths.tools_dir.join("PvZ-GW-Map-Loader.dll");
-                if ml.is_file() {
-                    companions.push(CompanionDllSpec {
-                        id: "pvz-gw-map-loader".into(),
-                        dll_path: ml.to_string_lossy().into_owned(),
-                        expected_sha256: resolve_verified_tool_sha256(
-                            &ml,
-                            pinned_hashes
-                                .get("PvZ-GW-Map-Loader.dll")
-                                .map(String::as_str),
-                            false,
-                        )?,
-                        load_timing: LoadTiming::DelayedMs,
-                        delay_ms: 2500,
-                        required: false,
-                    });
-                }
-            }
-            if !is_dedicated_cypress && !force_direct_gg && effective_srv.enable_cinematic_tools {
-                let cam = paths.tools_dir.join("GW1-CameraTools.dll");
-                if cam.is_file() {
-                    companions.push(CompanionDllSpec {
-                        id: "gw1-cinematic-tools".into(),
-                        dll_path: cam.to_string_lossy().into_owned(),
-                        expected_sha256: resolve_verified_tool_sha256(
-                            &cam,
-                            pinned_hashes.get("GW1-CameraTools.dll").map(String::as_str),
-                            false,
-                        )?,
-                        load_timing: LoadTiming::Immediate,
-                        delay_ms: 0,
-                        required: false,
-                    });
-                }
-            }
-
-            let use_direct_gg = force_direct_gg || (is_gg && companions.is_empty());
-            let args = build_private_server_args(
-                config.active_mode,
-                &effective_srv,
-                moddata_rel.as_deref(),
-                &effective_srv.server_level_path,
-                &effective_srv.server_layer_inclusion,
-            );
-            let env_vars = build_direct_launch_env(config.active_mode, Some(&effective_srv), &args);
-
-            if use_direct_gg {
-                let _ = resolve_verified_tool_sha256(
-                    &dll_path,
-                    pinned_hashes.get(dll_name).map(String::as_str),
-                    true,
-                )?;
-                return Ok(LaunchPlan {
-                    session_id,
-                    mode: config.active_mode,
-                    profile_id: profile_id.to_string(),
-                    executable: exe_path.to_string_lossy().into_owned(),
-                    args,
-                    env_vars,
-                    process_local_game_data_dir: moddata_abs,
-                    uses_proxy: true,
-                    uses_uac_elevation: false,
-                    auto_restart_ea_service_uac: false,
-                    manifest: None,
-                    direct_backend_dll_path: Some(dll_path.to_string_lossy().into_owned()),
-                });
-            }
-
-            let manifest = LaunchManifest {
-                schema_version: 1,
-                session_id: session_id.clone(),
-                mode: config.active_mode.as_str().to_string(),
-                log_path: proxy_log_path,
-                server_backend: Some(ServerBackendSpec {
-                    kind: if is_gg {
-                        ServerBackendKind::Gardengate
-                    } else {
-                        ServerBackendKind::Cypress
-                    },
-                    dll_path: dll_path.to_string_lossy().into_owned(),
-                    expected_sha256: resolve_verified_tool_sha256(
-                        &dll_path,
-                        pinned_hashes.get(dll_name).map(String::as_str),
-                        true,
-                    )?,
-                    role: format!("{:?}", effective_srv.role).to_ascii_lowercase(),
-                    target_ip: effective_srv.target_ip.clone(),
-                    port: effective_srv.port,
-                    config_path: None,
-                }),
-                companions,
-            };
-            manifest.validate()?;
-
-            Ok(LaunchPlan {
-                session_id,
-                mode: config.active_mode,
-                profile_id: profile_id.to_string(),
-                executable: exe_path.to_string_lossy().into_owned(),
-                args,
-                env_vars,
-                process_local_game_data_dir: moddata_abs,
-                uses_proxy: true,
-                uses_uac_elevation: false,
-                auto_restart_ea_service_uac: false,
-                manifest: Some(manifest),
-                direct_backend_dll_path: None,
-            })
+            let dll_hash = resolve_verified_tool_sha256(
+                &dll_path,
+                pinned_hashes.get(dll_name).map(String::as_str),
+                true,
+            )?;
+            server_backend_dll = Some(ResolvedToolBinary {
+                path: dll_path.to_string_lossy().into_owned(),
+                sha256: dll_hash,
+            });
         }
     }
+
+    build_launch_plan(&LaunchPlanInputs {
+        session_id,
+        game_dir,
+        proxy_log_path,
+        config,
+        profile_id,
+        has_enabled_mods,
+        role_override,
+        map_loader,
+        camera_tools,
+        server_backend_dll,
+    })
 }
 
 fn stage_proxy_for_plan(paths: &PortablePaths, game_dir: &Path, plan: &LaunchPlan) -> Result<()> {
@@ -863,5 +975,137 @@ mod tests {
             fs::read_to_string(paths.logs_dir.join("gardengate.log")).unwrap(),
             "[GardenGate] init ok\n"
         );
+    }
+
+    fn fake_tool(path: &str, ch: char) -> ResolvedToolBinary {
+        ResolvedToolBinary {
+            path: path.into(),
+            sha256: std::iter::repeat_n(ch, 64).collect(),
+        }
+    }
+
+    #[test]
+    fn pure_build_launch_plan_covers_all_four_modes_without_disk_io() {
+        let game_dir = PathBuf::from(r"C:\Games\GW1");
+
+        // 1. Official Vanilla vs Modded
+        let mut cfg = AppConfig {
+            active_mode: LaunchMode::OfficialEa,
+            official_ea_modded: false,
+            auto_restart_ea_service_uac: true,
+            ..Default::default()
+        };
+        let vanilla = build_launch_plan(&LaunchPlanInputs {
+            session_id: "ll-pure-1".into(),
+            game_dir: game_dir.clone(),
+            proxy_log_path: r"C:\LL\data\logs\dinput8-proxy.log".into(),
+            config: &cfg,
+            profile_id: "official-safe",
+            has_enabled_mods: true,
+            role_override: None,
+            map_loader: None,
+            camera_tools: None,
+            server_backend_dll: None,
+        })
+        .unwrap();
+        assert!(!vanilla.uses_proxy);
+        assert!(!vanilla.uses_uac_elevation);
+        assert!(vanilla.args.is_empty());
+        assert!(vanilla.process_local_game_data_dir.is_none());
+
+        cfg.official_ea_modded = true;
+        let modded = build_launch_plan(&LaunchPlanInputs {
+            session_id: "ll-pure-2".into(),
+            game_dir: game_dir.clone(),
+            proxy_log_path: r"C:\LL\data\logs\dinput8-proxy.log".into(),
+            config: &cfg,
+            profile_id: "official-safe",
+            has_enabled_mods: true,
+            role_override: None,
+            map_loader: None,
+            camera_tools: None,
+            server_backend_dll: None,
+        })
+        .unwrap();
+        assert!(modded.uses_uac_elevation);
+        assert_eq!(modded.args, vec!["-dataPath", "ModData/official-safe"]);
+
+        // 2. Offline AI requires Map Loader and optionally chains CameraTools
+        cfg.active_mode = LaunchMode::OfflineAi;
+        cfg.offline_ai.enable_cinematic_tools = true;
+        assert!(matches!(
+            build_launch_plan(&LaunchPlanInputs {
+                session_id: "ll-pure-3".into(),
+                game_dir: game_dir.clone(),
+                proxy_log_path: r"C:\LL\data\logs\dinput8-proxy.log".into(),
+                config: &cfg,
+                profile_id: "private",
+                has_enabled_mods: false,
+                role_override: None,
+                map_loader: None,
+                camera_tools: None,
+                server_backend_dll: None,
+            }),
+            Err(LauncherError::MissingTool(_))
+        ));
+        let offline = build_launch_plan(&LaunchPlanInputs {
+            session_id: "ll-pure-4".into(),
+            game_dir: game_dir.clone(),
+            proxy_log_path: r"C:\LL\data\logs\dinput8-proxy.log".into(),
+            config: &cfg,
+            profile_id: "private",
+            has_enabled_mods: true,
+            role_override: None,
+            map_loader: Some(fake_tool("PvZ-GW-Map-Loader.dll", '1')),
+            camera_tools: Some(fake_tool("GW1-CameraTools.dll", '2')),
+            server_backend_dll: None,
+        })
+        .unwrap();
+        assert_eq!(offline.manifest.unwrap().companions.len(), 2);
+
+        // 3. GardenGate Listen Host and Direct fallback when companions are absent
+        cfg.active_mode = LaunchMode::Gardengate;
+        cfg.gardengate.direct_proxy_mode = false;
+        let gg_host = build_launch_plan(&LaunchPlanInputs {
+            session_id: "ll-pure-5".into(),
+            game_dir: game_dir.clone(),
+            proxy_log_path: r"C:\LL\data\logs\dinput8-proxy.log".into(),
+            config: &cfg,
+            profile_id: "private",
+            has_enabled_mods: false,
+            role_override: Some(ServerRole::Host),
+            map_loader: None,
+            camera_tools: None,
+            server_backend_dll: Some(fake_tool("GardenGate_GW1.dll", '3')),
+        })
+        .unwrap();
+        assert!(gg_host.args.contains(&"-server".to_string()));
+        assert!(gg_host.manifest.is_none());
+        assert_eq!(
+            gg_host.direct_backend_dll_path.as_deref(),
+            Some("GardenGate_GW1.dll")
+        );
+
+        // 4. Cypress Dedicated Host omits client companions and preserves TeamDeathMatch0 casing
+        cfg.active_mode = LaunchMode::Cypress;
+        cfg.cypress.server_layer_inclusion = "GameMode=TeamDeathMatch0;TOD=Day".into();
+        let cypress_host = build_launch_plan(&LaunchPlanInputs {
+            session_id: "ll-pure-6".into(),
+            game_dir,
+            proxy_log_path: r"C:\LL\data\logs\dinput8-proxy.log".into(),
+            config: &cfg,
+            profile_id: "private",
+            has_enabled_mods: false,
+            role_override: Some(ServerRole::Host),
+            map_loader: Some(fake_tool("PvZ-GW-Map-Loader.dll", '1')),
+            camera_tools: Some(fake_tool("GW1-CameraTools.dll", '2')),
+            server_backend_dll: Some(fake_tool("Cypress_GW1.dll", '4')),
+        })
+        .unwrap();
+        assert!(cypress_host
+            .args
+            .iter()
+            .any(|a| a.contains("GameMode=TeamDeathMatch0")));
+        assert!(cypress_host.manifest.unwrap().companions.is_empty());
     }
 }

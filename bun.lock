@@ -7,7 +7,7 @@
     },
     "apps/desktop": {
       "name": "lawnlauncher-desktop",
-      "version": "1.0.4",
+      "version": "1.0.3",
       "dependencies": {
         "@lucide/svelte": "^1.88.0",
         "@tauri-apps/api": "^2.10.0",

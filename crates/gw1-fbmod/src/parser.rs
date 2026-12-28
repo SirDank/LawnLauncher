@@ -667,4 +667,35 @@ mod tests {
         let parsed = inspect_fbmod_bytes(&bytes).unwrap();
         assert_eq!(parsed.touched_assets, vec!["ebx:ui/a.ebx", "ebx:ui/b.ebx"]);
     }
+
+    #[test]
+    fn handles_truncated_and_mutated_fbmod_bytes_without_panicking() {
+        let valid = build_synthetic_fbmod(
+            5,
+            GW1_GAME_PROFILE,
+            "BoundaryTest",
+            "Tester",
+            "Visuals",
+            "1.0",
+            "Desc",
+            Some(""),
+            &["ui/a.ebx"],
+        );
+        // Every strict prefix truncation must fail cleanly with Err rather than panicking.
+        for cut in 0..valid.len() {
+            let _ = inspect_fbmod_bytes(&valid[..cut]);
+        }
+
+        // Deterministic xorshift64 single-byte & length-field mutations never panic.
+        let mut state = 0xFB0D_2026_1234_5678u64;
+        for _ in 0..256 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let mut mutated = valid.clone();
+            let pos = (state as usize) % mutated.len();
+            mutated[pos] ^= (state >> 32) as u8;
+            let _ = inspect_fbmod_bytes(&mutated);
+        }
+    }
 }

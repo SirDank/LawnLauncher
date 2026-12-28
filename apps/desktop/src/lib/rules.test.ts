@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import manifestData from "../../../../mods-manifest.json" with { type: "json" };
+import curatedMatchVectors from "../../../../crates/gw1-assets/tests/golden/curated_match_vectors.json" with { type: "json" };
 import { getNextRovingIndex } from "./a11y";
 import { ConfigSaveQueue } from "./configQueue";
 import { mockBackend } from "./mockBackend";
@@ -103,6 +104,45 @@ test("matchCuratedModByFilename matches only exact canonical or legacy filenames
   );
   assert.equal(matchCuratedModByFilename("UnlockAll.fbmod", boot.mods), null);
   assert.equal(matchCuratedModByFilename("CompletelyCustomCommunityMod.fbmod", boot.mods), null);
+});
+
+test("shared Rust/TS golden vectors keep curated-mod filename matching in sync", () => {
+  const curatedStubs = curatedMatchVectors.curated_mods.map((entry) => ({
+    id: entry.id,
+    name: entry.id,
+    version: "1.0",
+    tier: "core" as const,
+    category: "utility",
+    format: "fbmod",
+    fbmod_version: 5,
+    source_relpath: entry.source_relpath,
+    size_bytes: 1024,
+    sha256: "pending_staging",
+    download_policy: "manual" as const,
+    installed: false,
+    update_available: false,
+    local_import: false,
+    opt_in_mutator: false,
+    description: "",
+    external_url: null,
+    guardrails: {
+      warn_in_modes: [],
+      conflicts_with: [],
+      requires_tools: [],
+      warning_message: null,
+      runtime_notes: []
+    },
+    touched_assets: []
+  }));
+
+  for (const testCase of curatedMatchVectors.cases) {
+    const matched = matchCuratedModByFilename(testCase.filename, curatedStubs);
+    assert.equal(
+      matched?.id ?? null,
+      testCase.expected_id,
+      `golden mismatch for ${testCase.filename}`
+    );
+  }
 });
 
 test("evaluateGuardrails allows private modes cleanly and warns on Official EA risks or EBX/lighting conflicts", () => {

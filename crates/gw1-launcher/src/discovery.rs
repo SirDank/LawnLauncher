@@ -19,6 +19,21 @@ pub fn validate_gw1_dir(dir: &Path) -> bool {
     dir.join(GW1_EXE_NAME).is_file()
 }
 
+pub const REQUIRED_VCPP_X64_DLLS: &[&str] =
+    &["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
+
+/// Pure evaluator checking whether all required x64 VC++ Redistributable DLLs are present
+/// (case-insensitive) without inspecting the filesystem.
+pub fn evaluate_vcpp_dlls(present_dlls: &[&str]) -> (bool, Vec<String>) {
+    let missing: Vec<String> = REQUIRED_VCPP_X64_DLLS
+        .iter()
+        .copied()
+        .filter(|req| !present_dlls.iter().any(|p| p.eq_ignore_ascii_case(req)))
+        .map(str::to_string)
+        .collect();
+    (missing.is_empty(), missing)
+}
+
 /// Checks for x64 Visual C++ Redistributable runtime DLLs (`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`)
 /// to prevent silent 0xC0000005 crashes in GardenGate / Cypress server DLLs.
 pub fn check_vcpp_x64_redist() -> (bool, Vec<String>) {
@@ -26,14 +41,12 @@ pub fn check_vcpp_x64_redist() -> (bool, Vec<String>) {
     {
         let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
         let sys32 = PathBuf::from(sys_root).join("System32");
-        let required = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"];
-        let mut missing = Vec::new();
-        for dll in required {
-            if !sys32.join(dll).is_file() {
-                missing.push(dll.to_string());
-            }
-        }
-        (missing.is_empty(), missing)
+        let present: Vec<&str> = REQUIRED_VCPP_X64_DLLS
+            .iter()
+            .copied()
+            .filter(|dll| sys32.join(dll).is_file())
+            .collect();
+        evaluate_vcpp_dlls(&present)
     }
     #[cfg(not(windows))]
     {
@@ -41,36 +54,57 @@ pub fn check_vcpp_x64_redist() -> (bool, Vec<String>) {
     }
 }
 
+/// Pure GW1 installation directory selector implementing the priority order:
+/// configured path -> EA App / legacy Origin Registry probe -> common EA Games folders.
+pub fn select_gw1_install_dir<R, F>(
+    configured: Option<&str>,
+    probe_registry: R,
+    common_candidates: &[&str],
+    mut is_valid: F,
+) -> (Option<String>, String, bool)
+where
+    R: FnOnce() -> Option<(PathBuf, String)>,
+    F: FnMut(&Path) -> bool,
+{
+    if let Some(path_str) = configured {
+        let p = PathBuf::from(path_str);
+        if is_valid(&p) {
+            return (
+                Some(p.to_string_lossy().into_owned()),
+                "Configured path".into(),
+                true,
+            );
+        }
+    }
+
+    if let Some((reg_path, reg_source)) = probe_registry() {
+        if is_valid(&reg_path) {
+            return (
+                Some(reg_path.to_string_lossy().into_owned()),
+                reg_source,
+                true,
+            );
+        }
+    }
+
+    for cand in common_candidates {
+        let p = PathBuf::from(cand);
+        if is_valid(&p) {
+            return (
+                Some((*cand).to_string()),
+                "EA App / Origin default folder".into(),
+                true,
+            );
+        }
+    }
+
+    (None, "Not detected".into(), false)
+}
+
 /// Auto-discovers GW1 via EA App / legacy Origin Registry entries and common EA Games folders.
 /// Strictly GW1-only (never probes Steam, as GW1 never shipped on Steam).
 pub fn discover_gw1_installation(configured: Option<&str>) -> DiscoveryReport {
     let (vcpp_x64_ok, missing_vcpp_dlls) = check_vcpp_x64_redist();
-
-    if let Some(path_str) = configured {
-        let p = PathBuf::from(path_str);
-        if validate_gw1_dir(&p) {
-            return DiscoveryReport {
-                detected_path: Some(p.to_string_lossy().into_owned()),
-                source: "Configured path".into(),
-                exe_valid: true,
-                vcpp_x64_ok,
-                missing_vcpp_dlls,
-            };
-        }
-    }
-
-    if let Some((reg_path, reg_source)) = probe_ea_origin_registry() {
-        if validate_gw1_dir(&reg_path) {
-            return DiscoveryReport {
-                detected_path: Some(reg_path.to_string_lossy().into_owned()),
-                source: reg_source,
-                exe_valid: true,
-                vcpp_x64_ok,
-                missing_vcpp_dlls,
-            };
-        }
-    }
-
     let common_candidates = [
         r"C:\Program Files\EA Games\Plants vs Zombies Garden Warfare",
         r"C:\Program Files (x86)\Origin Games\Plants vs Zombies Garden Warfare",
@@ -78,23 +112,17 @@ pub fn discover_gw1_installation(configured: Option<&str>) -> DiscoveryReport {
         r"D:\Games\Plants vs Zombies Garden Warfare",
         r"E:\EA Games\Plants vs Zombies Garden Warfare",
     ];
-    for cand in common_candidates {
-        let p = PathBuf::from(cand);
-        if validate_gw1_dir(&p) {
-            return DiscoveryReport {
-                detected_path: Some(cand.to_string()),
-                source: "EA App / Origin default folder".into(),
-                exe_valid: true,
-                vcpp_x64_ok,
-                missing_vcpp_dlls,
-            };
-        }
-    }
+    let (detected_path, source, exe_valid) = select_gw1_install_dir(
+        configured,
+        probe_ea_origin_registry,
+        &common_candidates,
+        validate_gw1_dir,
+    );
 
     DiscoveryReport {
-        detected_path: None,
-        source: "Not detected".into(),
-        exe_valid: false,
+        detected_path,
+        source,
+        exe_valid,
         vcpp_x64_ok,
         missing_vcpp_dlls,
     }
@@ -204,5 +232,63 @@ mod tests {
         assert!(validate_gw1_dir(dir.path()));
         let report = discover_gw1_installation(Some(dir.path().to_str().unwrap()));
         assert!(report.exe_valid);
+    }
+
+    #[test]
+    fn evaluate_vcpp_dlls_reports_missing_case_insensitively() {
+        let (ok, missing) =
+            evaluate_vcpp_dlls(&["VCRUNTIME140.DLL", "vcruntime140_1.dll", "MSVCP140.DLL"]);
+        assert!(ok);
+        assert!(missing.is_empty());
+
+        let (ok_partial, missing_partial) = evaluate_vcpp_dlls(&["vcruntime140.dll"]);
+        assert!(!ok_partial);
+        assert_eq!(missing_partial, vec!["vcruntime140_1.dll", "msvcp140.dll"]);
+    }
+
+    #[test]
+    fn select_gw1_install_dir_follows_configured_registry_then_common_priority() {
+        let candidates = [r"D:\Games\GW1", r"E:\EA Games\GW1"];
+        let mut probed = false;
+
+        let (path, source, valid) = select_gw1_install_dir(
+            Some(r"C:\Custom\GW1"),
+            || {
+                probed = true;
+                Some((PathBuf::from(r"F:\Reg\GW1"), "Registry".into()))
+            },
+            &candidates,
+            |p| p == Path::new(r"C:\Custom\GW1"),
+        );
+        assert!(valid);
+        assert!(!probed, "registry must not be probed when configured path is valid");
+        assert_eq!(path.as_deref(), Some(r"C:\Custom\GW1"));
+        assert_eq!(source, "Configured path");
+
+        let (reg_path, reg_source, reg_valid) = select_gw1_install_dir(
+            Some(r"C:\Missing\GW1"),
+            || Some((PathBuf::from(r"F:\Reg\GW1"), "EA / Origin Uninstall Registry".into())),
+            &candidates,
+            |p| p == Path::new(r"F:\Reg\GW1"),
+        );
+        assert!(reg_valid);
+        assert_eq!(reg_path.as_deref(), Some(r"F:\Reg\GW1"));
+        assert_eq!(reg_source, "EA / Origin Uninstall Registry");
+
+        let (cand_path, cand_source, cand_valid) = select_gw1_install_dir(
+            None,
+            || None,
+            &candidates,
+            |p| p == Path::new(r"E:\EA Games\GW1"),
+        );
+        assert!(cand_valid);
+        assert_eq!(cand_path.as_deref(), Some(r"E:\EA Games\GW1"));
+        assert_eq!(cand_source, "EA App / Origin default folder");
+
+        let (none_path, none_source, none_valid) =
+            select_gw1_install_dir(None, || None, &candidates, |_| false);
+        assert!(!none_valid);
+        assert!(none_path.is_none());
+        assert_eq!(none_source, "Not detected");
     }
 }

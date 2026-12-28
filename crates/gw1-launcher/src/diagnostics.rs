@@ -53,28 +53,17 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
     let mut checks = Vec::new();
 
     // 1. Portable folder safety (%ProgramFiles% warning)
-    let in_prog_files = paths.is_in_protected_program_files();
+    let root_display = paths.root.display().to_string();
+    let (root_status, root_detail) = evaluate_portable_root_health(
+        &root_display,
+        paths.is_in_protected_program_files(),
+        paths.is_writable(),
+    );
     checks.push(HealthCheckItem {
         id: "portable_root".into(),
         label: "Portable Root Isolation".into(),
-        status: if in_prog_files {
-            CheckStatus::Error
-        } else if paths.is_writable() {
-            CheckStatus::Ok
-        } else {
-            CheckStatus::Warning
-        },
-        detail: if in_prog_files {
-            format!(
-                "Warning: {} is inside a UAC-protected system folder. Move LawnLauncher to a user-writable folder such as C:\\Games\\LawnLauncher\\.",
-                paths.root.display()
-            )
-        } else {
-            format!(
-                "Writable portable root at {} (WebView2 pinned to data\\webview\\).",
-                paths.root.display()
-            )
-        },
+        status: root_status,
+        detail: root_detail,
     });
 
     // 2. GW1 installation discovery
@@ -193,29 +182,9 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
         .copied()
         .filter(|rel| !paths.tools_dir.join(rel).is_file())
         .collect();
-    let (frosty_status, frosty_detail) = if worker_exe.is_file() && missing_sdk.is_empty() {
-        (
-            CheckStatus::Ok,
-            format!(
-                "Worker and bundled GW1 Frosty SDK ready in {}",
-                paths.tools_dir.display()
-            ),
-        )
-    } else if !worker_exe.is_file() {
-        (
-            CheckStatus::Warning,
-            "tools/gw1-frosty-worker.exe not staged yet (build via cargo xtask build-sidecars)."
-                .into(),
-        )
-    } else {
-        (
-            CheckStatus::Warning,
-            format!(
-                "gw1-frosty-worker.exe present, but missing bundled Frosty SDK file(s): {}",
-                missing_sdk.join(", ")
-            ),
-        )
-    };
+    let tools_display = paths.tools_dir.display().to_string();
+    let (frosty_status, frosty_detail) =
+        evaluate_frosty_worker_health(&tools_display, worker_exe.is_file(), &missing_sdk);
     checks.push(HealthCheckItem {
         id: "frosty_worker".into(),
         label: "Frosty Worker & GW1 SDK (.NET 4.8)".into(),
@@ -254,13 +223,79 @@ pub fn run_diagnostics_checks(paths: &PortablePaths, config: &AppConfig) -> Diag
     }
 }
 
+/// Maps a requested log filename strictly to an allowlisted portable log file.
+pub fn resolve_allowed_log_name(log_name: &str) -> &'static str {
+    match log_name {
+        "lawnlauncher.log" => "lawnlauncher.log",
+        "frosty-worker.log" => "frosty-worker.log",
+        "dinput8-proxy.log" => "dinput8-proxy.log",
+        "gardengate.log" => "gardengate.log",
+        "cypress-server.log" => "cypress-server.log",
+        _ => "lawnlauncher.log",
+    }
+}
+
+/// Pure status/detail classifier for portable root isolation checks.
+pub fn evaluate_portable_root_health(
+    root_display: &str,
+    in_program_files: bool,
+    is_writable: bool,
+) -> (CheckStatus, String) {
+    if in_program_files {
+        (
+            CheckStatus::Error,
+            format!(
+                "Warning: {root_display} is inside a UAC-protected system folder. Move LawnLauncher to a user-writable folder such as C:\\Games\\LawnLauncher\\."
+            ),
+        )
+    } else if is_writable {
+        (
+            CheckStatus::Ok,
+            format!(
+                "Writable portable root at {root_display} (WebView2 pinned to data\\webview\\)."
+            ),
+        )
+    } else {
+        (
+            CheckStatus::Warning,
+            format!(
+                "Portable root at {root_display} is not writable (WebView2 pinned to data\\webview\\)."
+            ),
+        )
+    }
+}
+
+/// Pure status/detail classifier for Frosty worker & bundled GW1 SDK presence.
+pub fn evaluate_frosty_worker_health(
+    tools_dir_display: &str,
+    worker_exists: bool,
+    missing_sdk: &[&str],
+) -> (CheckStatus, String) {
+    if worker_exists && missing_sdk.is_empty() {
+        (
+            CheckStatus::Ok,
+            format!("Worker and bundled GW1 Frosty SDK ready in {tools_dir_display}"),
+        )
+    } else if !worker_exists {
+        (
+            CheckStatus::Warning,
+            "tools/gw1-frosty-worker.exe not staged yet (build via cargo xtask build-sidecars)."
+                .into(),
+        )
+    } else {
+        (
+            CheckStatus::Warning,
+            format!(
+                "gw1-frosty-worker.exe present, but missing bundled Frosty SDK file(s): {}",
+                missing_sdk.join(", ")
+            ),
+        )
+    }
+}
+
 pub fn read_tail_log(paths: &PortablePaths, log_name: &str, max_lines: usize) -> String {
     const MAX_TAIL_BYTES: u64 = 64 * 1024;
-    let safe_name = match log_name {
-        "lawnlauncher.log" | "frosty-worker.log" | "dinput8-proxy.log" | "gardengate.log"
-        | "cypress-server.log" => log_name,
-        _ => "lawnlauncher.log",
-    };
+    let safe_name = resolve_allowed_log_name(log_name);
     let path = paths.logs_dir.join(safe_name);
     let Ok(mut file) = File::open(&path) else {
         return format!("No entries recorded yet in {safe_name}.");
@@ -513,5 +548,37 @@ mod tests {
         std::io::Read::read_to_string(&mut entry, &mut exported).unwrap();
         assert!(exported.contains("[GardenGate]"));
         assert!(exported.contains("invalid utf8 ok"));
+    }
+
+    #[test]
+    fn pure_diagnostics_classifiers_and_log_allowlist() {
+        assert_eq!(
+            resolve_allowed_log_name("gardengate.log"),
+            "gardengate.log"
+        );
+        assert_eq!(
+            resolve_allowed_log_name("../../secrets.log"),
+            "lawnlauncher.log"
+        );
+
+        let (prog_status, _) = evaluate_portable_root_health(r"C:\Program Files\LL", true, true);
+        assert_eq!(prog_status, CheckStatus::Error);
+        let (ro_status, _) = evaluate_portable_root_health(r"D:\LL", false, false);
+        assert_eq!(ro_status, CheckStatus::Warning);
+        let (ok_status, _) = evaluate_portable_root_health(r"D:\LL", false, true);
+        assert_eq!(ok_status, CheckStatus::Ok);
+
+        assert_eq!(
+            evaluate_frosty_worker_health(r"D:\LL\tools", true, &[]).0,
+            CheckStatus::Ok
+        );
+        assert_eq!(
+            evaluate_frosty_worker_health(r"D:\LL\tools", false, &[]).0,
+            CheckStatus::Warning
+        );
+        let (sdk_status, sdk_detail) =
+            evaluate_frosty_worker_health(r"D:\LL\tools", true, &["FrostyCore.dll"]);
+        assert_eq!(sdk_status, CheckStatus::Warning);
+        assert!(sdk_detail.contains("FrostyCore.dll"));
     }
 }

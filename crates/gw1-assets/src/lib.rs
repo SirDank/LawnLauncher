@@ -5,6 +5,7 @@
 pub mod downloader;
 pub mod importer;
 pub mod manifest;
+pub mod matching;
 pub mod updater;
 
 use thiserror::Error;

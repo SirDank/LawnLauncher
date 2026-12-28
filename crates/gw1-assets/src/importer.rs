@@ -2,7 +2,10 @@
 // Copyright (C) 2026 SirDank and LawnLauncher contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::manifest::LEGACY_CORE_MOD_RENAMES;
+use crate::matching::{
+    filename_looks_like_curated, match_curated_mod_key, sanitize_filename,
+    unique_extracted_filename,
+};
 use crate::{AssetsError, Result};
 use gw1_core::db::StateStore;
 use gw1_core::models::{ModGuardrails, ModRecord};
@@ -141,7 +144,9 @@ pub fn commit_inspected_mods(
     let mut imported = Vec::with_capacity(inspected.len());
 
     for item in inspected {
-        if let Some(curated) = match_curated_mod(&item, &curated_mods) {
+        if let Some(curated) =
+            match_curated_mod_key(&item.metadata.sha256, &item.original_filename, &curated_mods)
+        {
             let canonical_dest = paths.root.join(&curated.source_relpath);
             if let Some(parent) = canonical_dest.parent() {
                 fs::create_dir_all(parent)?;
@@ -315,7 +320,12 @@ pub fn scan_downloads_for_curated_mods(
             .into_iter()
             .filter(|item| {
                 let curated_refs: Vec<&ModRecord> = uninstalled.iter().collect();
-                let is_match = match_curated_mod(item, &curated_refs).is_some();
+                let is_match = match_curated_mod_key(
+                    &item.metadata.sha256,
+                    &item.original_filename,
+                    &curated_refs,
+                )
+                .is_some();
                 if !is_match {
                     let _ = fs::remove_file(&item.staged_path);
                 }
@@ -331,153 +341,6 @@ pub fn scan_downloads_for_curated_mods(
     }
 
     Ok(matched_records)
-}
-
-fn normalize_stem_key(stem: &str) -> String {
-    stem.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
-fn canonical_stem_keys(curated: &ModRecord) -> Vec<String> {
-    let target_filename = Path::new(&curated.source_relpath)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
-    let target_stem = Path::new(target_filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
-    let mut keys = Vec::new();
-    let canonical = normalize_stem_key(target_stem);
-    if !canonical.is_empty() {
-        keys.push(canonical);
-    }
-    for (legacy_name, static_name) in LEGACY_CORE_MOD_RENAMES {
-        if static_name.eq_ignore_ascii_case(target_filename) {
-            let legacy_stem = Path::new(legacy_name)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("");
-            let legacy_key = normalize_stem_key(legacy_stem);
-            if !legacy_key.is_empty() && !keys.contains(&legacy_key) {
-                keys.push(legacy_key);
-            }
-        }
-    }
-    keys
-}
-
-fn filename_looks_like_curated(candidate_stem: &str, curated: &ModRecord) -> bool {
-    let cand_key = normalize_stem_key(candidate_stem);
-    if cand_key.is_empty() {
-        return false;
-    }
-    canonical_stem_keys(curated).contains(&cand_key)
-}
-
-fn match_curated_mod<'a>(
-    item: &InspectedExtractedMod,
-    curated_mods: &[&'a ModRecord],
-) -> Option<&'a ModRecord> {
-    // 1. Exact cryptographic SHA-256 match
-    if let Some(m) = curated_mods.iter().copied().find(|c| {
-        c.sha256.len() == 64
-            && c.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-            && c.sha256.eq_ignore_ascii_case(&item.metadata.sha256)
-    }) {
-        return Some(m);
-    }
-
-    // 2. Exact normalized filename stem match against canonical install_relpath (or legacy rename)
-    let item_stem = Path::new(&item.original_filename)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("");
-    curated_mods
-        .iter()
-        .copied()
-        .find(|c| filename_looks_like_curated(item_stem, c))
-}
-
-fn is_windows_reserved_stem(stem: &str) -> bool {
-    let upper = stem.to_ascii_uppercase();
-    matches!(
-        upper.as_str(),
-        "CON"
-            | "PRN"
-            | "AUX"
-            | "NUL"
-            | "COM1"
-            | "COM2"
-            | "COM3"
-            | "COM4"
-            | "COM5"
-            | "COM6"
-            | "COM7"
-            | "COM8"
-            | "COM9"
-            | "LPT1"
-            | "LPT2"
-            | "LPT3"
-            | "LPT4"
-            | "LPT5"
-            | "LPT6"
-            | "LPT7"
-            | "LPT8"
-            | "LPT9"
-    )
-}
-
-fn sanitize_filename(path: &Path) -> Result<String> {
-    if !path.has_root()
-        && path
-            .components()
-            .any(|c| matches!(c, std::path::Component::Prefix(_)))
-    {
-        return Err(AssetsError::Import("unsafe filename".into()));
-    }
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| AssetsError::Import("invalid filename".into()))?;
-    if name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.contains("..")
-        || name.contains('/')
-        || name.contains('\\')
-        || name.contains(':')
-        || name.ends_with('.')
-        || name.ends_with(' ')
-        || name.chars().any(|c| c.is_control())
-    {
-        return Err(AssetsError::Import("unsafe filename".into()));
-    }
-    let stem = name.split('.').next().unwrap_or(name);
-    if is_windows_reserved_stem(stem) {
-        return Err(AssetsError::Import("reserved Windows filename".into()));
-    }
-    Ok(name.to_string())
-}
-
-fn unique_extracted_filename(file_name: &str, used_names: &mut HashSet<String>) -> String {
-    let lower = file_name.to_ascii_lowercase();
-    if used_names.insert(lower) {
-        return file_name.to_string();
-    }
-    let path = Path::new(file_name);
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("mod");
-    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("fbmod");
-    let mut counter = 1u32;
-    loop {
-        let candidate = format!("{stem}_{counter}.{ext}");
-        if used_names.insert(candidate.to_ascii_lowercase()) {
-            return candidate;
-        }
-        counter = counter.saturating_add(1);
-    }
 }
 
 fn extract_fbmods_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<Vec<PathBuf>> {
