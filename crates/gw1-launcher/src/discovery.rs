@@ -261,13 +261,21 @@ mod tests {
             |p| p == Path::new(r"C:\Custom\GW1"),
         );
         assert!(valid);
-        assert!(!probed, "registry must not be probed when configured path is valid");
+        assert!(
+            !probed,
+            "registry must not be probed when configured path is valid"
+        );
         assert_eq!(path.as_deref(), Some(r"C:\Custom\GW1"));
         assert_eq!(source, "Configured path");
 
         let (reg_path, reg_source, reg_valid) = select_gw1_install_dir(
             Some(r"C:\Missing\GW1"),
-            || Some((PathBuf::from(r"F:\Reg\GW1"), "EA / Origin Uninstall Registry".into())),
+            || {
+                Some((
+                    PathBuf::from(r"F:\Reg\GW1"),
+                    "EA / Origin Uninstall Registry".into(),
+                ))
+            },
             &candidates,
             |p| p == Path::new(r"F:\Reg\GW1"),
         );

@@ -552,10 +552,7 @@ mod tests {
 
     #[test]
     fn pure_diagnostics_classifiers_and_log_allowlist() {
-        assert_eq!(
-            resolve_allowed_log_name("gardengate.log"),
-            "gardengate.log"
-        );
+        assert_eq!(resolve_allowed_log_name("gardengate.log"), "gardengate.log");
         assert_eq!(
             resolve_allowed_log_name("../../secrets.log"),
             "lawnlauncher.log"

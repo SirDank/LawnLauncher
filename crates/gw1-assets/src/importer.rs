@@ -144,9 +144,11 @@ pub fn commit_inspected_mods(
     let mut imported = Vec::with_capacity(inspected.len());
 
     for item in inspected {
-        if let Some(curated) =
-            match_curated_mod_key(&item.metadata.sha256, &item.original_filename, &curated_mods)
-        {
+        if let Some(curated) = match_curated_mod_key(
+            &item.metadata.sha256,
+            &item.original_filename,
+            &curated_mods,
+        ) {
             let canonical_dest = paths.root.join(&curated.source_relpath);
             if let Some(parent) = canonical_dest.parent() {
                 fs::create_dir_all(parent)?;

@@ -143,11 +143,7 @@ pub fn sanitize_filename_str(name: &str) -> Result<String> {
 
 /// Validates the terminal filename of `path` while rejecting relative Windows prefix paths.
 pub fn sanitize_filename(path: &Path) -> Result<String> {
-    if !path.has_root()
-        && path
-            .components()
-            .any(|c| matches!(c, Component::Prefix(_)))
-    {
+    if !path.has_root() && path.components().any(|c| matches!(c, Component::Prefix(_))) {
         return Err(AssetsError::Import("unsafe filename".into()));
     }
     let name = path

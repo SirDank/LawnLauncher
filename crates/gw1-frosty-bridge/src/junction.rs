@@ -497,7 +497,13 @@ mod tests {
             );
         }
 
-        for immutable in ["cas_01.cas", "CAS_99.CAS", "chunk.bin", "readme.txt", "data"] {
+        for immutable in [
+            "cas_01.cas",
+            "CAS_99.CAS",
+            "chunk.bin",
+            "readme.txt",
+            "data",
+        ] {
             assert!(
                 !is_mutable_catalog(immutable),
                 "expected {immutable} to be classified immutable"
